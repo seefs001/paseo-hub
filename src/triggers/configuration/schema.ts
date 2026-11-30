@@ -117,6 +117,10 @@ export const TriggerEventSchema = z
       description:
         "Required for schedule.tick and accepted only there. timezone is an IANA name, start is a local YYYY-MM-DDTHH:MM:SS, and rule is an RFC 5545 RRULE such as FREQ=DAILY;BYHOUR=9;BYMINUTE=0.",
     }),
+    max_concurrency: z.number().int().positive().optional().meta({
+      description:
+        "Maximum running occurrences of a schedule.tick event. Defaults to 1 and is accepted only for schedule.tick.",
+    }),
     connection: z.string().regex(CONNECTION_SLUG).optional().meta({
       description:
         "The slug of the provider connection that receives the event. GET /api/v1/configuration-resources lists them.",
@@ -273,32 +277,9 @@ export const TriggerDocumentSchema = z
   .superRefine((trigger, context) => {
     for (const [event, definition] of Object.entries(trigger.on)) {
       if (event === "schedule.tick") {
-        if (
-          definition.recurrence === undefined ||
-          definition.connection !== undefined ||
-          definition.filters !== undefined
-        ) {
-          context.addIssue({
-            code: "custom",
-            path: ["on", event],
-            message: "Schedule requires recurrence and does not accept connection or filters.",
-          });
-        }
-        // A tick supplies no inputs; it runs with the declared defaults.
-        for (const [name, input] of Object.entries(trigger.inputs ?? {})) {
-          if (input.required !== true) continue;
-          context.addIssue({
-            code: "custom",
-            path: ["inputs", name],
-            message: "A trigger with a schedule cannot require an input; give it a default.",
-          });
-        }
-      } else if (definition.recurrence !== undefined) {
-        context.addIssue({
-          code: "custom",
-          path: ["on", event, "recurrence"],
-          message: "Recurrence is only supported for schedule.tick.",
-        });
+        validateSchedule(definition, trigger.inputs, context);
+      } else {
+        rejectScheduleFields(event, definition, context);
       }
       if (event === "webhook.received") validateWebhook(definition, trigger.inputs, context);
       if (!isEditorEvent(event)) continue;
@@ -330,6 +311,54 @@ export const TriggerDocumentSchema = z
   });
 
 export type TriggerDocument = z.infer<typeof TriggerDocumentSchema>;
+
+function validateSchedule(
+  definition: z.infer<typeof TriggerEventSchema>,
+  inputs: TriggerDocument["inputs"],
+  context: z.RefinementCtx,
+): void {
+  if (
+    definition.recurrence === undefined ||
+    definition.connection !== undefined ||
+    definition.filters !== undefined
+  ) {
+    context.addIssue({
+      code: "custom",
+      path: ["on", "schedule.tick"],
+      message: "Schedule requires recurrence and does not accept connection or filters.",
+    });
+  }
+  // A tick supplies no inputs; it runs with the declared defaults.
+  for (const [name, input] of Object.entries(inputs ?? {})) {
+    if (input.required !== true) continue;
+    context.addIssue({
+      code: "custom",
+      path: ["inputs", name],
+      message: "A trigger with a schedule cannot require an input; give it a default.",
+    });
+  }
+}
+
+function rejectScheduleFields(
+  event: string,
+  definition: z.infer<typeof TriggerEventSchema>,
+  context: z.RefinementCtx,
+): void {
+  if (definition.recurrence !== undefined) {
+    context.addIssue({
+      code: "custom",
+      path: ["on", event, "recurrence"],
+      message: "Recurrence is only supported for schedule.tick.",
+    });
+  }
+  if (definition.max_concurrency !== undefined) {
+    context.addIssue({
+      code: "custom",
+      path: ["on", event, "max_concurrency"],
+      message: "max_concurrency is only supported for schedule.tick.",
+    });
+  }
+}
 
 function validateWebhook(
   definition: z.infer<typeof TriggerEventSchema>,
