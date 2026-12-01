@@ -23,6 +23,7 @@ import { Route as AssetsSplatRouteImport } from './routes/assets/$'
 import { Route as ApiTriggerSchemaDotjsonRouteImport } from './routes/api/trigger-schema[.]json'
 import { Route as ApiReferenceRouteImport } from './routes/api/reference'
 import { Route as ApiOpenapiDotjsonRouteImport } from './routes/api/openapi[.]json'
+import { Route as ApiMcpRouteImport } from './routes/api/mcp'
 import { Route as ApiSplatRouteImport } from './routes/api/$'
 import { Route as ShellTriggersRouteImport } from './routes/_shell/triggers'
 import { Route as ShellOperatorRouteImport } from './routes/_shell/operator'
@@ -132,6 +133,11 @@ const ApiReferenceRoute = ApiReferenceRouteImport.update({
 const ApiOpenapiDotjsonRoute = ApiOpenapiDotjsonRouteImport.update({
   id: '/api/openapi.json',
   path: '/api/openapi.json',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMcpRoute = ApiMcpRouteImport.update({
+  id: '/api/mcp',
+  path: '/api/mcp',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiSplatRoute = ApiSplatRouteImport.update({
@@ -379,6 +385,7 @@ export interface FileRoutesByFullPath {
   '/operator': typeof ShellOperatorRoute
   '/triggers': typeof ShellTriggersRoute
   '/api/$': typeof ApiSplatRoute
+  '/api/mcp': typeof ApiMcpRoute
   '/api/openapi.json': typeof ApiOpenapiDotjsonRoute
   '/api/reference': typeof ApiReferenceRoute
   '/api/trigger-schema.json': typeof ApiTriggerSchemaDotjsonRoute
@@ -434,6 +441,7 @@ export interface FileRoutesByTo {
   '/operator': typeof ShellOperatorRoute
   '/triggers': typeof ShellTriggersRoute
   '/api/$': typeof ApiSplatRoute
+  '/api/mcp': typeof ApiMcpRoute
   '/api/openapi.json': typeof ApiOpenapiDotjsonRoute
   '/api/reference': typeof ApiReferenceRoute
   '/api/trigger-schema.json': typeof ApiTriggerSchemaDotjsonRoute
@@ -490,6 +498,7 @@ export interface FileRoutesById {
   '/_shell/operator': typeof ShellOperatorRoute
   '/_shell/triggers': typeof ShellTriggersRoute
   '/api/$': typeof ApiSplatRoute
+  '/api/mcp': typeof ApiMcpRoute
   '/api/openapi.json': typeof ApiOpenapiDotjsonRoute
   '/api/reference': typeof ApiReferenceRoute
   '/api/trigger-schema.json': typeof ApiTriggerSchemaDotjsonRoute
@@ -549,6 +558,7 @@ export interface FileRouteTypes {
     | '/operator'
     | '/triggers'
     | '/api/$'
+    | '/api/mcp'
     | '/api/openapi.json'
     | '/api/reference'
     | '/api/trigger-schema.json'
@@ -604,6 +614,7 @@ export interface FileRouteTypes {
     | '/operator'
     | '/triggers'
     | '/api/$'
+    | '/api/mcp'
     | '/api/openapi.json'
     | '/api/reference'
     | '/api/trigger-schema.json'
@@ -659,6 +670,7 @@ export interface FileRouteTypes {
     | '/_shell/operator'
     | '/_shell/triggers'
     | '/api/$'
+    | '/api/mcp'
     | '/api/openapi.json'
     | '/api/reference'
     | '/api/trigger-schema.json'
@@ -712,6 +724,7 @@ export interface RootRouteChildren {
   HealthRoute: typeof HealthRoute
   WebhookRoute: typeof WebhookRoute
   ApiSplatRoute: typeof ApiSplatRoute
+  ApiMcpRoute: typeof ApiMcpRoute
   ApiOpenapiDotjsonRoute: typeof ApiOpenapiDotjsonRoute
   ApiReferenceRoute: typeof ApiReferenceRoute
   ApiTriggerSchemaDotjsonRoute: typeof ApiTriggerSchemaDotjsonRoute
@@ -842,6 +855,13 @@ declare module '@tanstack/react-router' {
       path: '/api/openapi.json'
       fullPath: '/api/openapi.json'
       preLoaderRoute: typeof ApiOpenapiDotjsonRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/mcp': {
+      id: '/api/mcp'
+      path: '/api/mcp'
+      fullPath: '/api/mcp'
+      preLoaderRoute: typeof ApiMcpRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/$': {
@@ -1234,6 +1254,7 @@ const rootRouteChildren: RootRouteChildren = {
   HealthRoute: HealthRoute,
   WebhookRoute: WebhookRoute,
   ApiSplatRoute: ApiSplatRoute,
+  ApiMcpRoute: ApiMcpRoute,
   ApiOpenapiDotjsonRoute: ApiOpenapiDotjsonRoute,
   ApiReferenceRoute: ApiReferenceRoute,
   ApiTriggerSchemaDotjsonRoute: ApiTriggerSchemaDotjsonRoute,

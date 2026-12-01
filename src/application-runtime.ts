@@ -137,6 +137,7 @@ async function createOwnedApplicationRuntime(
     hub: application.hub,
     operations: application.operations,
     publicApi: application.publicApi,
+    publicMcp: application.publicMcp,
     resources,
     billing: options.billing,
     providerApplications: providerApplicationsFor(options),

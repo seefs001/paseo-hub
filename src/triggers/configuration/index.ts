@@ -32,6 +32,7 @@ export class TriggerDocumentError extends Error {
 export interface CompiledTriggerDocument {
   authored: TriggerDocument;
   environment: CompiledEnvironment;
+  environments: readonly CompiledEnvironment[];
   events: readonly CompiledTrigger[];
   authoredHash: string;
 }
@@ -40,11 +41,13 @@ export function compileTriggerDocument(yaml: string): CompiledTriggerDocument {
   const authored = parseTriggerDocument(yaml);
   const namedAgents = "choices" in authored.run.agent ? authored.run.agent.choices : undefined;
   const agent = "choices" in authored.run.agent ? authored.run.agent.select : authored.run.agent;
-  const environment = {
-    name: "target",
-    kind: "daemon" as const,
-    ...authored.run.target,
-  };
+  const environments =
+    authored.run.targets !== undefined
+      ? Object.entries(authored.run.targets.choices).map(([name, target]) =>
+          authoredDaemonEnvironment(name, target),
+        )
+      : [authoredDaemonEnvironment("target", authored.run.target)];
+  const environmentSelector = authored.run.targets?.select ?? "target";
   const allowOutputs: NonNullable<AuthoredStep["allow_outputs"]> = [];
   for (const [type, output] of Object.entries(authored.run.outputs ?? {})) {
     const grant: NonNullable<AuthoredStep["allow_outputs"]>[number] = { type };
@@ -53,7 +56,7 @@ export function compileTriggerDocument(yaml: string): CompiledTriggerDocument {
     if (output.choices !== undefined) grant.choices = output.choices;
     allowOutputs.push(grant);
   }
-  const runStep = authoredStep(authored, agent, allowOutputs);
+  const runStep = authoredStep(authored, environmentSelector, agent, allowOutputs);
   const triggers: AuthoredTrigger[] = [];
   const events = Object.entries(authored.on);
   // A manual dispatch addresses the trigger by its name, so `manual.run` carries it wherever it
@@ -80,7 +83,7 @@ export function compileTriggerDocument(yaml: string): CompiledTriggerDocument {
   try {
     compiled = compileHubConfig(
       {
-        environments: [environment],
+        environments,
         triggers,
       },
       namedAgents === undefined ? {} : { namedAgents },
@@ -97,6 +100,7 @@ export function compileTriggerDocument(yaml: string): CompiledTriggerDocument {
   return {
     authored,
     environment: compiledEnvironment,
+    environments: compiled.environments,
     events: compiled.triggers.map((trigger) =>
       withEventDefaults(
         {
@@ -149,14 +153,44 @@ function automaticReplyType(event: string): string | undefined {
     : undefined;
 }
 
+function authoredDaemonEnvironment(name: string, target: TriggerDocument["run"]["target"]) {
+  return {
+    name,
+    kind: "daemon" as const,
+    daemon: target.daemon,
+    cwd: target.cwd,
+    ...(target.worktree === undefined ? {} : { worktree: target.worktree }),
+  };
+}
+
+const DEFAULT_MCP_OUTPUT: NonNullable<AuthoredStep["output"]> = {
+  schema: {
+    type: "object",
+    properties: {
+      summary: {
+        type: "string",
+        description: "Concise summary of the completed work and outcome for the MCP caller.",
+      },
+      details: {
+        type: "string",
+        description: "Optional extra details such as PR URLs, commit SHAs, or file paths.",
+      },
+    },
+    required: ["summary"],
+    additionalProperties: true,
+  },
+};
+
 function authoredStep(
   authored: TriggerDocument,
+  environment: string,
   agent: AuthoredStep["agent"],
   allowOutputs: NonNullable<AuthoredStep["allow_outputs"]>,
 ): AuthoredStep {
+  const output = authored.run.output ?? (authored.mcp?.expose ? DEFAULT_MCP_OUTPUT : undefined);
   return {
     id: "run",
-    environment: "target",
+    environment,
     max_runtime: authored.run.max_runtime,
     idle_timeout: authored.run.idle_timeout,
     ...(authored.run.startup_timeout === undefined
@@ -168,7 +202,7 @@ function authoredStep(
     ...(authored.run.env === undefined ? {} : { env: authored.run.env }),
     ...(authored.run.github === undefined ? {} : { github: authored.run.github }),
     tools: authored.run.tools,
-    ...(authored.run.output === undefined ? {} : { output: authored.run.output }),
+    ...(output === undefined ? {} : { output }),
     ...(allowOutputs.length === 0 ? {} : { allow_outputs: allowOutputs }),
     ...(authored.run.on_attention === undefined ? {} : { on_attention: authored.run.on_attention }),
     auto_archive: authored.run.auto_archive,

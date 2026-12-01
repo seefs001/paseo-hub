@@ -1,4 +1,5 @@
 import { createExecutionLauncher } from "./agent-executions/launcher.js";
+import { createPublicMcp, type PublicMcp } from "./public-mcp/index.js";
 import { diffTriggerYaml } from "./public-api/trigger-diff.js";
 import { createWebhookProvider, handleWebhookDelivery } from "./triggers/webhook/index.js";
 import { createScheduleSource, createScheduleProvider } from "./triggers/schedule/index.js";
@@ -128,6 +129,7 @@ export interface HubApplication {
   hub: HubRuntime;
   operations: HubOperations;
   publicApi: PublicApi;
+  publicMcp: PublicMcp;
   configurationForProject(projectId: string): ProjectConfigurationStore;
 }
 
@@ -310,6 +312,7 @@ export function createHubApplication(options: HubRuntimeOptions): HubApplication
     agentValidator,
   );
   const publicApi = createPublicApi(options.publicApi, publicOperations);
+  const publicMcp = createPublicMcp(options.publicApi, publicOperations, options.database);
   const operations: HubOperations = {
     handleDaemonEnrollment: (request) =>
       options.database === null
@@ -368,7 +371,7 @@ export function createHubApplication(options: HubRuntimeOptions): HubApplication
         ? databaseUnavailable()
         : handleManualTriggerRequest(request, manualSource, entrypoint),
   };
-  return { hub, operations, publicApi, configurationForProject: storeForProject };
+  return { hub, operations, publicApi, publicMcp, configurationForProject: storeForProject };
 }
 
 /**

@@ -79,6 +79,10 @@ export interface TriggerFormValue extends ChatFormFilters, OrbitTaskFormFilters 
   allowedUsers: string;
   qualifiers: QualifierValues;
   recurrence?: Recurrence;
+  /** When true, exposes this manual.run trigger as a first-class tool on /api/mcp. */
+  mcpExpose?: boolean;
+  mcpDescription?: string;
+  mcpToolName?: string;
   daemon: string;
   cwd: string;
   /** Paseo workspace labels for each run's workspace, comma-separated as typed. */
@@ -122,6 +126,9 @@ export function projectTriggerForm(yaml: string): TriggerFormProjection {
   const [event, definition] = events[0]!;
   if (!isEditorEvent(event)) {
     return { status: "yaml_only", reason: `The form does not support the ${event} event` };
+  }
+  if (trigger.run.targets !== undefined) {
+    return { status: "yaml_only", reason: "Target choices can only be edited in YAML" };
   }
   if ("choices" in trigger.run.agent) {
     return { status: "yaml_only", reason: "Agent choices can only be edited in YAML" };
@@ -217,6 +224,7 @@ function toFormValue(
     ...readChatFilters(event, definition.filters),
     ...readOrbitTaskFilters(event, definition.filters),
     recurrence: definition.recurrence ?? DEFAULT_RECURRENCE,
+    ...readMcpSettings(trigger.mcp),
     daemon: trigger.run.target.daemon,
     cwd: trigger.run.target.cwd,
     ...readWorkspaceSettings(trigger.run),
@@ -306,6 +314,7 @@ export function patchTriggerYaml(yaml: string, value: TriggerFormValue): string 
     }
   }
 
+  setOptional(document, ["mcp"], authoredMcpConfig(value));
   setIfChanged(document, ["run", "target", "daemon"], value.daemon);
   setIfChanged(document, ["run", "target", "cwd"], value.cwd);
   setOptional(document, ["run", "labels"], workspaceLabels(value));
@@ -373,12 +382,14 @@ export function createTriggerYaml(value: TriggerFormValue): string {
   const providerOptions = parseProviderOptions(value.providerOptions);
   const github = githubAuthority(value);
   const tools = integrationToolGrants(value);
+  const mcp = authoredMcpConfig(value);
   const definition = formEventDefinition(value);
   return stringify(
     {
       name: value.name,
       enabled: value.enabled,
       on: { [value.event]: definition },
+      ...(mcp === undefined ? {} : { mcp }),
       run: {
         target: { daemon: value.daemon, cwd: value.cwd },
         agent: {
@@ -417,6 +428,28 @@ function formEventDefinition(value: TriggerFormValue): TriggerDocument["on"][str
       ...authoredChatFilters(value.event, value),
       ...authoredOrbitTaskFilters(value.event, value),
     },
+  };
+}
+
+function readMcpSettings(
+  mcp: TriggerDocument["mcp"],
+): Pick<TriggerFormValue, "mcpExpose" | "mcpDescription" | "mcpToolName"> {
+  if (mcp === undefined) return {};
+  return {
+    ...(mcp.expose ? { mcpExpose: true } : {}),
+    ...(mcp.description === undefined ? {} : { mcpDescription: mcp.description }),
+    ...(mcp.tool_name === undefined ? {} : { mcpToolName: mcp.tool_name }),
+  };
+}
+
+function authoredMcpConfig(value: TriggerFormValue): TriggerDocument["mcp"] {
+  if (value.event !== "manual.run" || value.mcpExpose !== true) return undefined;
+  const description = blankToUndefined(value.mcpDescription ?? "");
+  const toolName = blankToUndefined(value.mcpToolName ?? "");
+  return {
+    expose: true,
+    ...(toolName === undefined ? {} : { tool_name: toolName }),
+    ...(description === undefined ? {} : { description }),
   };
 }
 
@@ -832,12 +865,22 @@ export function changeTriggerEvent(value: TriggerFormValue, event: EditorEvent):
     assignees: _assignees,
     states: _states,
     labels: _labels,
+    mcpExpose: _mcpExpose,
+    mcpDescription: _mcpDescription,
+    mcpToolName: _mcpToolName,
     ...rest
   } = value;
   return {
     ...rest,
     ...carriedChatFilters(value.event, event, value),
     ...carriedOrbitTaskFilters(value.event, event, value),
+    ...(event === "manual.run" && value.mcpExpose === true ? { mcpExpose: true } : {}),
+    ...(event === "manual.run" && value.mcpDescription !== undefined
+      ? { mcpDescription: value.mcpDescription }
+      : {}),
+    ...(event === "manual.run" && value.mcpToolName !== undefined
+      ? { mcpToolName: value.mcpToolName }
+      : {}),
     event,
     qualifiers,
     connection: sameProvider ? value.connection : "",

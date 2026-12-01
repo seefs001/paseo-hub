@@ -4,6 +4,7 @@ import { IntegrationToolGrantsSchema } from "../../integration-tools/grants.js";
 import { ContinuationSchema } from "../continuation.js";
 import { eventDefinition, isEditorEvent } from "./events.js";
 import { AuthoredGitHubAuthoritySchema } from "../../config/github-authority.js";
+import { TriggerMcpConfigSchema } from "../../public-mcp/schema.js";
 import { GitHubAuthorAssociationSchema } from "../github/author-association.js";
 
 type JsonPrimitive = string | number | boolean | null;
@@ -173,6 +174,20 @@ export const TriggerTargetSchema = z
   })
   .strict();
 
+export const TriggerTargetChoicesSchema = z
+  .object({
+    select: z.string().min(1).meta({
+      description:
+        "A template, such as ${{ paseo.inputs.repo }}, that must resolve from finite input choices to a key of choices.",
+    }),
+    choices: z.record(z.string().regex(IDENTIFIER), TriggerTargetSchema),
+  })
+  .strict()
+  .meta({
+    description:
+      "Optional finite map of named daemon/directory targets selected by an input expression.",
+  });
+
 export const TriggerOutputSchema = z
   .object({
     max: z.number().int().positive().optional(),
@@ -213,6 +228,7 @@ export const TriggerAttentionNotificationSchema = z
 export const TriggerRunSchema = z
   .object({
     target: TriggerTargetSchema,
+    targets: TriggerTargetChoicesSchema.optional(),
     agent: TriggerAgentSelectionSchema,
     continuation: ContinuationSchema.default({ mode: "conversation" }).meta({
       description:
@@ -287,6 +303,7 @@ export const TriggerDocumentSchema = z
         "The events that start a run, keyed by <provider>.<event>. At least one is required.",
     }),
     inputs: z.record(z.string().regex(IDENTIFIER), TriggerInputSchema).optional(),
+    mcp: TriggerMcpConfigSchema.optional(),
     /** A distinct whole-trigger deadline; new one-run triggers normally omit it. */
     max_runtime: z
       .string()
@@ -318,11 +335,28 @@ export const TriggerDocumentSchema = z
         }
       }
     }
+    if (trigger.mcp?.expose === true && !Object.hasOwn(trigger.on, "manual.run")) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["mcp", "expose"],
+        message: "MCP tool exposure requires manual.run in on.",
+      });
+    }
     if (Object.keys(trigger.on).length === 0) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["on"],
         message: "at least one event is required",
+      });
+    }
+    if (
+      trigger.run.targets !== undefined &&
+      Object.keys(trigger.run.targets.choices).length === 0
+    ) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["run", "targets", "choices"],
+        message: "at least one target choice is required",
       });
     }
     if ("choices" in trigger.run.agent && Object.keys(trigger.run.agent.choices).length === 0) {

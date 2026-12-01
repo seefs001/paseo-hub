@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { ProjectConfigurationStore } from "../../configuration/store.js";
 import { type TriggerProvider, type TriggerProviderMatch } from "../index.js";
-import { matchesInputFilters, parseInvocation } from "../invocation.js";
+import { matchesInputFilters, parseInvocation, parseStructuredInvocation } from "../invocation.js";
 
 export const ManualRunPayloadSchema = z.object({
   expectedVersionId: z.string().uuid().optional(),
@@ -89,10 +89,9 @@ export function createManualRunProvider(
         event,
       };
       const outputContext: ManualRunOutputContext = { provider: "manual", actor: payload.actor };
-      const invocation = parseInvocation(
-        typeof payload.input === "string" ? payload.input : "",
-        trigger.inputs,
-      );
+      const invocation = isPlainRecord(payload.input)
+        ? parseStructuredInvocation(payload.input, trigger.inputs)
+        : parseInvocation(typeof payload.input === "string" ? payload.input : "", trigger.inputs);
       if (invocation.status === "rejected") {
         return [
           {
@@ -121,4 +120,8 @@ export function createManualRunProvider(
       return [match];
     },
   };
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

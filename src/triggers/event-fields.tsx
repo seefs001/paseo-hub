@@ -61,6 +61,7 @@ export function EventFields({
         error={errors.recurrence}
         onChange={(recurrence) => onChange({ ...value, recurrence })}
       />
+      {value.event === "manual.run" ? <ManualMcpFields value={value} onChange={onChange} /> : null}
       {isReactionEvent(value.event) ? (
         <FormField
           id="trigger-chat-emojis"
@@ -464,5 +465,53 @@ function OrbitTaskFields({
         />
       ) : null}
     </>
+  );
+}
+
+function ManualMcpFields({
+  value,
+  onChange,
+}: {
+  value: TriggerFormValue;
+  onChange: (value: TriggerFormValue) => void;
+}) {
+  const exposed = value.mcpExpose === true;
+  return (
+    <div className="grid gap-4">
+      <CheckboxField
+        id="trigger-mcp-expose"
+        label="Expose as MCP tool"
+        description="Advertise this manual trigger as a dedicated tool on /api/mcp so external MCP clients can dispatch it directly."
+        checked={exposed}
+        onChange={(checked) => {
+          if (checked) {
+            onChange({ ...value, mcpExpose: true });
+            return;
+          }
+          const {
+            mcpExpose: _expose,
+            mcpDescription: _description,
+            mcpToolName: _toolName,
+            ...rest
+          } = value;
+          onChange(rest);
+        }}
+      />
+      {exposed ? (
+        <FormField
+          id="trigger-mcp-description"
+          name="mcpDescription"
+          label="MCP tool description"
+          description="Shown to external MCP clients in tools/list to explain when to call this trigger."
+          kind="text"
+          placeholder="Run a local DSH review on the repository"
+          value={value.mcpDescription ?? ""}
+          onChange={(next) => {
+            const { mcpDescription: _previous, ...rest } = value;
+            onChange(next === "" ? rest : { ...rest, mcpDescription: next });
+          }}
+        />
+      ) : null}
+    </div>
   );
 }

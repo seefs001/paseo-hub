@@ -14,6 +14,7 @@ import type {
 import type { ProjectDashboard } from "../projects/dashboard.js";
 import type { TriggerDashboard } from "../triggers/dashboard.js";
 import type { PublicApi } from "../public-api/index.js";
+import type { PublicMcp } from "../public-mcp/index.js";
 import type { UsageDashboard } from "../usage/dashboard.js";
 import type { ProviderApplications } from "../provider-applications/index.js";
 import type { DaemonCatalog } from "../daemons/catalog.js";
@@ -68,6 +69,7 @@ export interface ApplicationRuntime {
   hub: HubRuntime;
   operations: HubOperations;
   publicApi: PublicApi;
+  publicMcp?: PublicMcp;
   resources: OrganizationResources | null;
   /** HOSTED only. Null self-hosted; present when the composition root has a billing config. */
   billing: BillingRuntime | null;

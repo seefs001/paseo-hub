@@ -114,7 +114,7 @@ export class OrganizationTriggerStore {
       this.database,
       this.organizationId,
       {
-        environments: [compiled.environment],
+        environments: [...compiled.environments],
         triggers: compiled.events,
       },
     );
@@ -138,37 +138,55 @@ export class OrganizationTriggerStore {
     compiled: CompiledTriggerDocument,
     configuration: CompiledProjectConfiguration,
   ): Promise<void> {
-    const target = configuration.environments.find((environment) => environment.kind === "daemon");
-    if (target === undefined) throw new Error("compiled trigger target is missing");
+    const targets = configuration.environments.filter(
+      (environment) => environment.kind === "daemon",
+    );
+    if (targets.length === 0) throw new Error("compiled trigger target is missing");
+    const targetPaths = authoredTargetPaths(compiled.authored);
     const issues: TriggerDocumentIssue[] = [];
-    for (const { path, agent } of authoredAgents(compiled.authored)) {
-      let verdict: Awaited<
-        ReturnType<DaemonAgentConfigurationValidator["validateAgentConfiguration"]>
-      >;
-      try {
-        verdict = await this.agentValidator.validateAgentConfiguration(
-          { daemonId: target.daemonId, cwd: target.cwd },
-          agent,
-        );
-      } catch (error) {
-        throw new TriggerDocumentError([
-          {
-            path: ["run", "target", "daemon"],
-            message: daemonUnavailable(compiled.authored.run.target.daemon, error),
-          },
-        ]);
-      }
-      if (!verdict.valid) {
-        issues.push(
-          ...verdict.issues.map((issue) => ({
-            path: [...path, ...issue.path.map(authoredFieldName)],
-            message: issue.message,
-          })),
-        );
+    for (const target of targets) {
+      const targetPath = targetPaths.get(target.name) ?? ["run", "target"];
+      for (const { path, agent } of authoredAgents(compiled.authored)) {
+        let verdict: Awaited<
+          ReturnType<DaemonAgentConfigurationValidator["validateAgentConfiguration"]>
+        >;
+        try {
+          verdict = await this.agentValidator.validateAgentConfiguration(
+            { daemonId: target.daemonId, cwd: target.cwd },
+            agent,
+          );
+        } catch (error) {
+          throw new TriggerDocumentError([
+            {
+              path: [...targetPath, "daemon"],
+              message: daemonUnavailable(target.daemon, error),
+            },
+          ]);
+        }
+        if (!verdict.valid) {
+          issues.push(
+            ...verdict.issues.map((issue) => ({
+              path: [...path, ...issue.path.map(authoredFieldName)],
+              message: issue.message,
+            })),
+          );
+        }
       }
     }
     if (issues.length > 0) throw new TriggerDocumentError(issues);
   }
+}
+
+function authoredTargetPaths(trigger: TriggerDocument): Map<string, readonly string[]> {
+  if (trigger.run.targets !== undefined) {
+    return new Map(
+      Object.keys(trigger.run.targets.choices).map((name) => [
+        name,
+        ["run", "targets", "choices", name] as const,
+      ]),
+    );
+  }
+  return new Map([["target", ["run", "target"] as const]]);
 }
 
 /** Every agent the document may launch, each addressed by where it is written. */
@@ -211,7 +229,11 @@ function runtimeChanged(previousYaml: string, compiled: CompiledTriggerDocument)
     return true;
   }
   const runtime = (document: TriggerDocument) =>
-    JSON.stringify({ target: document.run.target, agent: document.run.agent });
+    JSON.stringify({
+      target: document.run.target,
+      targets: document.run.targets,
+      agent: document.run.agent,
+    });
   return runtime(previous) !== runtime(compiled.authored);
 }
 
@@ -219,6 +241,16 @@ function validateAuthoringContract(trigger: TriggerDocument): void {
   const issues: Array<{ path: readonly (string | number)[]; message: string }> = [];
   if (!trigger.run.target.cwd.startsWith("/")) {
     issues.push({ path: ["run", "target", "cwd"], message: "must be an absolute path" });
+  }
+  if (trigger.run.targets !== undefined) {
+    for (const [name, target] of Object.entries(trigger.run.targets.choices)) {
+      if (!target.cwd.startsWith("/")) {
+        issues.push({
+          path: ["run", "targets", "choices", name, "cwd"],
+          message: "must be an absolute path",
+        });
+      }
+    }
   }
   if (issues.length > 0) throw new TriggerDocumentError(issues);
 }

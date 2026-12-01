@@ -131,6 +131,63 @@ export function parseInvocation(
   };
 }
 
+/** Validates structured JSON object inputs (e.g. from MCP or manual API) against declared definitions. */
+export function parseStructuredInvocation(
+  raw: Readonly<Record<string, unknown>>,
+  definitions: InvocationInputDefinitions,
+  prompt = "",
+): InvocationParseResult {
+  const inputs: Record<string, JsonPrimitive> = {};
+  for (const [name, definition] of Object.entries(definitions)) {
+    if (!Object.hasOwn(raw, name)) continue;
+    const candidate = raw[name];
+    if (candidate === undefined) continue;
+    if (
+      (typeof candidate !== "string" &&
+        typeof candidate !== "number" &&
+        typeof candidate !== "boolean") ||
+      !isValueForType(candidate, definition.type)
+    ) {
+      return rejected(prompt, inputs, `input ${name} must be a ${definition.type}`, {
+        code: "invalid_type",
+        inputName: name,
+        expectedType: definition.type,
+      });
+    }
+    if (
+      definition.choices !== undefined &&
+      !definition.choices.some((choice) => choice === candidate)
+    ) {
+      return rejected(prompt, inputs, `input ${name} must be one of the declared choices`, {
+        code: "invalid_choice",
+        inputName: name,
+        value: candidate,
+        choices: definition.choices,
+      });
+    }
+    inputs[name] = candidate;
+  }
+
+  const defaults = applyDefaults(definitions, inputs);
+  if (defaults !== undefined) {
+    return rejected(prompt, inputs, defaults.message, defaults.rejection);
+  }
+
+  const required = findMissingRequiredInput(definitions, inputs);
+  if (required !== undefined) {
+    return rejected(prompt, inputs, `required input ${required} is missing`, {
+      code: "missing_required",
+      inputName: required,
+    });
+  }
+
+  return {
+    status: "accepted",
+    prompt,
+    inputs: freezeInputs(inputs),
+  };
+}
+
 /** The inputs of an invocation that carries none, such as a schedule tick: each declared default. */
 export function defaultInputs(definitions: InvocationInputDefinitions): InvocationInputs {
   const inputs: Record<string, JsonPrimitive> = {};
