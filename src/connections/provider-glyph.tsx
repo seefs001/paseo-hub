@@ -16,6 +16,7 @@ export function ProviderGlyph({
     | "slack"
     | "linear"
     | "telegram"
+    | "orbit"
     | "manual"
     | "schedule"
     | "webhook";
@@ -28,6 +29,7 @@ export function ProviderGlyph({
   if (provider === "slack") return <SlackMark />;
   if (provider === "linear") return <LinearMark />;
   if (provider === "telegram") return <TelegramMark />;
+  if (provider === "orbit") return <OrbitMark />;
   return <TerminalIcon className="size-4.5" aria-hidden="true" />;
 }
 
@@ -75,6 +77,23 @@ function LinearMark() {
   return (
     <svg viewBox="0 0 16 16" className="size-4.5" fill="currentColor" aria-hidden="true">
       <path d="M2.15 13.85 13.85 2.15A6.77 6.77 0 0 0 2.15 13.85Zm.9-5.2 5.6-5.6a4.8 4.8 0 0 1 4.3-.9l-8.99 8.99a4.8 4.8 0 0 1-.9-2.49Zm4.3 4.3 5.6-5.6a4.8 4.8 0 0 1-.9 4.3l-1.2 1.2a4.8 4.8 0 0 1-2.5.1Z" />
+    </svg>
+  );
+}
+
+function OrbitMark() {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      className="size-4.5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      aria-hidden="true"
+    >
+      <circle cx="8" cy="8" r="2.75" fill="currentColor" stroke="none" />
+      <ellipse cx="8" cy="8" rx="6.75" ry="3.2" transform="rotate(-28 8 8)" />
+      <circle cx="13.2" cy="5.2" r="1.15" fill="currentColor" stroke="none" />
     </svg>
   );
 }

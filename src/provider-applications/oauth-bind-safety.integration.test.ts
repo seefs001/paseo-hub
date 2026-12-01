@@ -383,6 +383,18 @@ function application(provider: Provider, suffix: string) {
       clientSecret: `linear-secret-${suffix}`,
       webhookSecret: `linear-webhook-${suffix}`,
     };
+  } else if (provider === "telegram") {
+    configuration = {
+      provider,
+      botToken: `100:telegram-${suffix}`,
+    };
+  } else if (provider === "orbit") {
+    configuration = {
+      provider,
+      baseUrl: `https://${suffix}.orbit.test`,
+      apiToken: `orb_${suffix}`,
+      webhookSecret: "whsec_dGVzdA==",
+    };
   } else {
     configuration = {
       provider,
@@ -411,6 +423,9 @@ function identity(configuration: ProviderApplicationConfiguration): ProviderAppl
   }
   if (configuration.provider === "telegram") {
     return { provider: "telegram", id: "100", name: "@telegram_bot" };
+  }
+  if (configuration.provider === "orbit") {
+    return { provider: "orbit", id: configuration.baseUrl, name: "Orbit Workspace" };
   }
   return {
     provider: "discord",

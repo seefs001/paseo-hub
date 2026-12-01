@@ -6,6 +6,7 @@ const CHAT_FORM_EVENTS = [
   "discord.reaction_added",
   "telegram.mention",
   "telegram.reaction_added",
+  "orbit.mention",
 ] as const;
 const REACTION_EVENTS = new Set(["discord.reaction_added", "telegram.reaction_added"]);
 
@@ -29,7 +30,7 @@ export function isReactionEvent(event: string): boolean {
   return REACTION_EVENTS.has(event);
 }
 
-/** The form picks Discord channels by name; Telegram topic IDs are edited in YAML. */
+/** The form picks Discord channels by name; Telegram topic IDs and Orbit channels are edited in YAML. */
 export function hasChannelPicker(event: string): boolean {
   return event.startsWith("discord.") && isChatFormEvent(event);
 }
@@ -41,7 +42,9 @@ export function chatYamlOnlyReason(event: string, filters: Filters): string | un
     return "An empty channel list matches no Discord channel. Remove it or name channels in YAML.";
   }
   if (!hasChannelPicker(event) && filters?.channels !== undefined) {
-    return "Telegram topic filters can only be edited in YAML.";
+    return event.startsWith("orbit.")
+      ? "Orbit channel filters can only be edited in YAML."
+      : "Telegram topic filters can only be edited in YAML.";
   }
   return undefined;
 }

@@ -17,5 +17,6 @@ it("keeps provider readiness separate from connection inventory", () => {
     slack: { status: "disconnected" },
     linear: { status: "disconnected" },
     telegram: { status: "notConfigured" },
+    orbit: { status: "notConfigured" },
   });
 });

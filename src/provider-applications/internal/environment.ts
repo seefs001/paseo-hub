@@ -9,6 +9,7 @@ export async function readProviderApplicationEnvironment(
   const slack = slackEnvironment(environment);
   const discord = discordEnvironment(environment);
   const linear = linearEnvironment(environment);
+  const orbit = orbitEnvironment(environment);
   const botToken = nonEmpty(environment["TELEGRAM_BOT_TOKEN"]);
   return {
     ...(botToken === undefined ? {} : { telegram: { provider: "telegram", botToken } }),
@@ -16,6 +17,7 @@ export async function readProviderApplicationEnvironment(
     ...(slack === undefined ? {} : { slack }),
     ...(discord === undefined ? {} : { discord }),
     ...(linear === undefined ? {} : { linear }),
+    ...(orbit === undefined ? {} : { orbit }),
   };
 }
 
@@ -133,6 +135,38 @@ function linearEnvironment(
     );
   }
   return { provider: "linear", clientId, clientSecret, webhookSecret };
+}
+
+function orbitEnvironment(
+  environment: Record<string, string | undefined>,
+): ProviderApplicationConfiguration | undefined {
+  const baseUrl = nonEmpty(environment["ORBIT_BASE_URL"]);
+  const apiToken = nonEmpty(environment["ORBIT_API_TOKEN"]);
+  const webhookSecret = nonEmpty(environment["ORBIT_WEBHOOK_SECRET"]);
+  const chatWebhookUrl = nonEmpty(environment["ORBIT_CHAT_WEBHOOK_URL"]);
+  const chatSigningSecret = nonEmpty(environment["ORBIT_CHAT_SIGNING_SECRET"]);
+  const supplied = [baseUrl, apiToken, webhookSecret, chatWebhookUrl, chatSigningSecret].some(
+    (value) => value !== undefined,
+  );
+  if (!supplied) return undefined;
+  if (baseUrl === undefined || apiToken === undefined || webhookSecret === undefined) {
+    throw new Error(
+      "Orbit environment configuration requires ORBIT_BASE_URL, ORBIT_API_TOKEN, and ORBIT_WEBHOOK_SECRET.",
+    );
+  }
+  if ((chatWebhookUrl === undefined) !== (chatSigningSecret === undefined)) {
+    throw new Error(
+      "Orbit chat environment configuration requires both ORBIT_CHAT_WEBHOOK_URL and ORBIT_CHAT_SIGNING_SECRET.",
+    );
+  }
+  return {
+    provider: "orbit",
+    baseUrl,
+    apiToken,
+    webhookSecret,
+    ...(chatWebhookUrl === undefined ? {} : { chatWebhookUrl }),
+    ...(chatSigningSecret === undefined ? {} : { chatSigningSecret }),
+  };
 }
 
 function nonEmpty(value: string | undefined): string | undefined {

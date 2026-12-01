@@ -19,5 +19,13 @@ export function sensitiveConfigurationValues(
     return [configuration.clientSecret, configuration.webhookSecret];
   }
   if (configuration.provider === "telegram") return [configuration.botToken];
+  if (configuration.provider === "orbit") {
+    return [
+      configuration.apiToken,
+      configuration.webhookSecret,
+      ...(configuration.chatWebhookUrl === undefined ? [] : [configuration.chatWebhookUrl]),
+      ...(configuration.chatSigningSecret === undefined ? [] : [configuration.chatSigningSecret]),
+    ];
+  }
   return [configuration.clientSecret, configuration.botToken];
 }

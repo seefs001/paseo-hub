@@ -43,6 +43,8 @@ import { Route as ApiV1CliAuthorizationsPollRouteImport } from './routes/api/v1/
 import { Route as ApiIntegrationsTelegramEventsRouteImport } from './routes/api/integrations/telegram/events'
 import { Route as ApiIntegrationsSlackEventsRouteImport } from './routes/api/integrations/slack/events'
 import { Route as ApiIntegrationsSlackCallbackRouteImport } from './routes/api/integrations/slack/callback'
+import { Route as ApiIntegrationsOrbitEventsRouteImport } from './routes/api/integrations/orbit/events'
+import { Route as ApiIntegrationsOrbitChatRouteImport } from './routes/api/integrations/orbit/chat'
 import { Route as ApiIntegrationsLinearEventsRouteImport } from './routes/api/integrations/linear/events'
 import { Route as ApiIntegrationsLinearCallbackRouteImport } from './routes/api/integrations/linear/callback'
 import { Route as ApiIntegrationsGithubSetupRouteImport } from './routes/api/integrations/github/setup'
@@ -239,6 +241,18 @@ const ApiIntegrationsSlackCallbackRoute =
     path: '/api/integrations/slack/callback',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiIntegrationsOrbitEventsRoute =
+  ApiIntegrationsOrbitEventsRouteImport.update({
+    id: '/api/integrations/orbit/events',
+    path: '/api/integrations/orbit/events',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiIntegrationsOrbitChatRoute =
+  ApiIntegrationsOrbitChatRouteImport.update({
+    id: '/api/integrations/orbit/chat',
+    path: '/api/integrations/orbit/chat',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiIntegrationsLinearEventsRoute =
   ApiIntegrationsLinearEventsRouteImport.update({
     id: '/api/integrations/linear/events',
@@ -396,6 +410,8 @@ export interface FileRoutesByFullPath {
   '/api/integrations/github/setup': typeof ApiIntegrationsGithubSetupRoute
   '/api/integrations/linear/callback': typeof ApiIntegrationsLinearCallbackRoute
   '/api/integrations/linear/events': typeof ApiIntegrationsLinearEventsRoute
+  '/api/integrations/orbit/chat': typeof ApiIntegrationsOrbitChatRoute
+  '/api/integrations/orbit/events': typeof ApiIntegrationsOrbitEventsRoute
   '/api/integrations/slack/callback': typeof ApiIntegrationsSlackCallbackRoute
   '/api/integrations/slack/events': typeof ApiIntegrationsSlackEventsRoute
   '/api/integrations/telegram/events': typeof ApiIntegrationsTelegramEventsRoute
@@ -448,6 +464,8 @@ export interface FileRoutesByTo {
   '/api/integrations/github/setup': typeof ApiIntegrationsGithubSetupRoute
   '/api/integrations/linear/callback': typeof ApiIntegrationsLinearCallbackRoute
   '/api/integrations/linear/events': typeof ApiIntegrationsLinearEventsRoute
+  '/api/integrations/orbit/chat': typeof ApiIntegrationsOrbitChatRoute
+  '/api/integrations/orbit/events': typeof ApiIntegrationsOrbitEventsRoute
   '/api/integrations/slack/callback': typeof ApiIntegrationsSlackCallbackRoute
   '/api/integrations/slack/events': typeof ApiIntegrationsSlackEventsRoute
   '/api/integrations/telegram/events': typeof ApiIntegrationsTelegramEventsRoute
@@ -504,6 +522,8 @@ export interface FileRoutesById {
   '/api/integrations/github/setup': typeof ApiIntegrationsGithubSetupRoute
   '/api/integrations/linear/callback': typeof ApiIntegrationsLinearCallbackRoute
   '/api/integrations/linear/events': typeof ApiIntegrationsLinearEventsRoute
+  '/api/integrations/orbit/chat': typeof ApiIntegrationsOrbitChatRoute
+  '/api/integrations/orbit/events': typeof ApiIntegrationsOrbitEventsRoute
   '/api/integrations/slack/callback': typeof ApiIntegrationsSlackCallbackRoute
   '/api/integrations/slack/events': typeof ApiIntegrationsSlackEventsRoute
   '/api/integrations/telegram/events': typeof ApiIntegrationsTelegramEventsRoute
@@ -560,6 +580,8 @@ export interface FileRouteTypes {
     | '/api/integrations/github/setup'
     | '/api/integrations/linear/callback'
     | '/api/integrations/linear/events'
+    | '/api/integrations/orbit/chat'
+    | '/api/integrations/orbit/events'
     | '/api/integrations/slack/callback'
     | '/api/integrations/slack/events'
     | '/api/integrations/telegram/events'
@@ -612,6 +634,8 @@ export interface FileRouteTypes {
     | '/api/integrations/github/setup'
     | '/api/integrations/linear/callback'
     | '/api/integrations/linear/events'
+    | '/api/integrations/orbit/chat'
+    | '/api/integrations/orbit/events'
     | '/api/integrations/slack/callback'
     | '/api/integrations/slack/events'
     | '/api/integrations/telegram/events'
@@ -667,6 +691,8 @@ export interface FileRouteTypes {
     | '/api/integrations/github/setup'
     | '/api/integrations/linear/callback'
     | '/api/integrations/linear/events'
+    | '/api/integrations/orbit/chat'
+    | '/api/integrations/orbit/events'
     | '/api/integrations/slack/callback'
     | '/api/integrations/slack/events'
     | '/api/integrations/telegram/events'
@@ -711,6 +737,8 @@ export interface RootRouteChildren {
   ApiIntegrationsGithubSetupRoute: typeof ApiIntegrationsGithubSetupRoute
   ApiIntegrationsLinearCallbackRoute: typeof ApiIntegrationsLinearCallbackRoute
   ApiIntegrationsLinearEventsRoute: typeof ApiIntegrationsLinearEventsRoute
+  ApiIntegrationsOrbitChatRoute: typeof ApiIntegrationsOrbitChatRoute
+  ApiIntegrationsOrbitEventsRoute: typeof ApiIntegrationsOrbitEventsRoute
   ApiIntegrationsSlackCallbackRoute: typeof ApiIntegrationsSlackCallbackRoute
   ApiIntegrationsSlackEventsRoute: typeof ApiIntegrationsSlackEventsRoute
   ApiIntegrationsTelegramEventsRoute: typeof ApiIntegrationsTelegramEventsRoute
@@ -954,6 +982,20 @@ declare module '@tanstack/react-router' {
       path: '/api/integrations/slack/callback'
       fullPath: '/api/integrations/slack/callback'
       preLoaderRoute: typeof ApiIntegrationsSlackCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/integrations/orbit/events': {
+      id: '/api/integrations/orbit/events'
+      path: '/api/integrations/orbit/events'
+      fullPath: '/api/integrations/orbit/events'
+      preLoaderRoute: typeof ApiIntegrationsOrbitEventsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/integrations/orbit/chat': {
+      id: '/api/integrations/orbit/chat'
+      path: '/api/integrations/orbit/chat'
+      fullPath: '/api/integrations/orbit/chat'
+      preLoaderRoute: typeof ApiIntegrationsOrbitChatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/integrations/linear/events': {
@@ -1218,6 +1260,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiIntegrationsGithubSetupRoute: ApiIntegrationsGithubSetupRoute,
   ApiIntegrationsLinearCallbackRoute: ApiIntegrationsLinearCallbackRoute,
   ApiIntegrationsLinearEventsRoute: ApiIntegrationsLinearEventsRoute,
+  ApiIntegrationsOrbitChatRoute: ApiIntegrationsOrbitChatRoute,
+  ApiIntegrationsOrbitEventsRoute: ApiIntegrationsOrbitEventsRoute,
   ApiIntegrationsSlackCallbackRoute: ApiIntegrationsSlackCallbackRoute,
   ApiIntegrationsSlackEventsRoute: ApiIntegrationsSlackEventsRoute,
   ApiIntegrationsTelegramEventsRoute: ApiIntegrationsTelegramEventsRoute,

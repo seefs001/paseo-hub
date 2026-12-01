@@ -1,5 +1,6 @@
 import jwt from "jsonwebtoken";
 import { z } from "zod";
+import { OrbitCredentialError, verifyOrbitCredentials } from "../../providers/orbit/client.js";
 import type {
   ProviderApplicationConfiguration,
   ProviderApplicationIdentity,
@@ -49,6 +50,9 @@ export function createProviderApplicationVerifier(
       }
       if (configuration.provider === "telegram") {
         return verifyTelegram(configuration, request, timeoutMs);
+      }
+      if (configuration.provider === "orbit") {
+        return verifyOrbit(configuration, request, timeoutMs);
       }
       // Slack client credentials have no honest verification endpoint. They are verified only
       // by the OAuth installation callback, where the returned bot token is tested.
@@ -244,6 +248,89 @@ async function revokeDiscordToken(
     });
   } catch {
     return;
+  }
+}
+
+async function verifyOrbit(
+  configuration: Extract<ProviderApplicationConfiguration, { provider: "orbit" }>,
+  request: typeof fetch,
+  timeoutMs: number,
+): Promise<ProviderApplicationIdentity> {
+  const hasChatUrl = configuration.chatWebhookUrl !== undefined;
+  const hasChatSecret = configuration.chatSigningSecret !== undefined;
+  if (hasChatUrl && !hasChatSecret) {
+    throw new ProviderVerificationError("credentialsRejected", undefined, {
+      subject: "chatSigningSecret",
+    });
+  }
+  if (!hasChatUrl && hasChatSecret) {
+    throw new ProviderVerificationError("credentialsRejected", undefined, {
+      subject: "chatWebhookUrl",
+    });
+  }
+  try {
+    const verified = await verifyOrbitCredentials(
+      {
+        baseUrl: configuration.baseUrl,
+        apiToken: configuration.apiToken,
+        ...(configuration.chatWebhookUrl === undefined
+          ? {}
+          : { chatWebhookUrl: configuration.chatWebhookUrl }),
+      },
+      { fetch: request, timeoutMs },
+    );
+    return {
+      provider: "orbit",
+      id: verified.workspaceId,
+      name: verified.workspaceName,
+    };
+  } catch (error) {
+    if (error instanceof OrbitCredentialError) {
+      throw mapOrbitCredentialError(error);
+    }
+    throw error;
+  }
+}
+
+function mapOrbitCredentialError(error: OrbitCredentialError): ProviderVerificationError {
+  switch (error.code) {
+    case "invalidBaseUrl":
+      return new ProviderVerificationError("credentialsRejected", error.status, {
+        subject: "baseUrl",
+        cause: error,
+      });
+    case "apiTokenRejected":
+      return new ProviderVerificationError("credentialsRejected", error.status, {
+        subject: "apiToken",
+        cause: error,
+      });
+    case "invalidChatWebhookUrl":
+    case "chatWebhookRejected":
+      return new ProviderVerificationError("credentialsRejected", error.status, {
+        subject: "chatWebhookUrl",
+        cause: error,
+      });
+    case "missingScopes":
+      return new ProviderVerificationError("permissionMissing", error.status, {
+        subject: "apiToken",
+        cause: error,
+      });
+    case "rateLimited":
+      return new ProviderVerificationError("rateLimited", error.status, { cause: error });
+    case "upstreamUnavailable":
+      return new ProviderVerificationError("upstreamUnavailable", error.status, { cause: error });
+    case "invalidResponse":
+      return new ProviderVerificationError("invalidResponse", error.status, { cause: error });
+    case "timeout":
+      return new ProviderVerificationError("timeout", error.status, {
+        cause: safeTransportCause(error.cause),
+      });
+    case "network":
+      return new ProviderVerificationError("network", error.status, {
+        cause: safeTransportCause(error.cause),
+      });
+    default:
+      return new ProviderVerificationError("upstreamUnavailable", error.status, { cause: error });
   }
 }
 

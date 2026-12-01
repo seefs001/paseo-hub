@@ -47,6 +47,7 @@ const RESOURCE_LABELS: Readonly<Record<ActivityProvider, string>> = {
   discord: "Server",
   linear: "Project",
   telegram: "Chat",
+  orbit: "Workspace",
   schedule: "Resource",
   webhook: "Resource",
   manual: "Resource",

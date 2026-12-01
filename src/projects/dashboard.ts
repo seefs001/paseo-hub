@@ -11,6 +11,7 @@ import type {
 import { formatInvocationRejection } from "../triggers/invocation.js";
 import { displayFailureReason } from "../entitlements/denial.js";
 import { linearConnectionRequiresReauthorization } from "../providers/linear/client.js";
+import { orbitConnectionRequiresReauthorization } from "../providers/orbit/client.js";
 import { hasRequiredSlackScopes } from "../providers/slack/client.js";
 import { resolveRouteTenant } from "./access.js";
 import { ProjectCommandError } from "./command-error.js";
@@ -264,6 +265,15 @@ function connectionUsageView(
       slug: connection.slug,
       chatId: connection.chatId,
       chatTitle: connection.chatTitle,
+    })),
+    orbit: (connections.orbit ?? []).map((connection) => ({
+      id: connection.id,
+      slug: connection.slug,
+      workspaceId: connection.workspaceId,
+      workspaceName: connection.workspaceName,
+      baseUrl: connection.baseUrl,
+      chatEnabled: connection.chatWebhookId !== null,
+      requiresReauthorization: orbitConnectionRequiresReauthorization(connection),
     })),
   };
 }

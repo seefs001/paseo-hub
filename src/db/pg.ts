@@ -64,6 +64,7 @@ import type {
   BindDiscordConnectionInput,
   BindGitHubConnectionInput,
   BindLinearConnectionInput,
+  BindOrbitConnectionInput,
   BindSlackConnectionInput,
   CompleteLinearProviderApplicationInput,
   CompleteSlackProviderApplicationInput,
@@ -74,6 +75,7 @@ import type {
   AcceptDiscordEventInput,
   AcceptGitHubEventInput,
   AcceptLinearEventInput,
+  AcceptOrbitEventInput,
   AcceptSlackEventInput,
   AcceptTelegramEventInput,
   BindTelegramConnectionInput,
@@ -190,6 +192,10 @@ class PgDatabase implements Database {
 
   acceptLinearEvent(input: AcceptLinearEventInput) {
     return this.triggerAcceptance.acceptLinear(input);
+  }
+
+  acceptOrbitEvent(input: AcceptOrbitEventInput) {
+    return this.triggerAcceptance.acceptOrbit(input);
   }
 
   persistManualEvent(input: PersistManualEventInput) {
@@ -4044,7 +4050,7 @@ class PgDatabase implements Database {
        order by connection.account_login, connection.id`,
       [organizationId],
     );
-    const [discord, slack, linear, telegram] = await Promise.all([
+    const [discord, slack, linear, telegram, orbit] = await Promise.all([
       query<{
         id: string;
         organization_id: string;
@@ -4113,6 +4119,31 @@ class PgDatabase implements Database {
          order by chat_title, id`,
         [organizationId],
       ),
+      query<{
+        id: string;
+        organization_id: string;
+        slug: string;
+        workspace_id: string;
+        workspace_name: string;
+        base_url: string;
+        api_token: string;
+        api_token_id: string;
+        service_account_id: string | null;
+        scopes: unknown;
+        token_expires_at: Date | null;
+        chat_webhook_id: string | null;
+        chat_webhook_secret: string | null;
+        chat_signing_secret: string | null;
+        provider_application_id: string | null;
+      }>(
+        this.pool,
+        `select id, organization_id, slug, workspace_id, workspace_name, base_url, api_token,
+                api_token_id, service_account_id, scopes, token_expires_at, chat_webhook_id,
+                chat_webhook_secret, chat_signing_secret, provider_application_id
+         from orbit_connections where organization_id = $1
+         order by workspace_name, id`,
+        [organizationId],
+      ),
     ]);
     return {
       github: github.rows.map((row) => ({
@@ -4166,6 +4197,23 @@ class PgDatabase implements Database {
         chatType: row.chat_type,
         chatTitle: row.chat_title,
         providerApplicationId: row.provider_application_id,
+      })),
+      orbit: orbit.rows.map((row) => ({
+        id: row.id,
+        organizationId: row.organization_id,
+        slug: row.slug,
+        providerApplicationId: row.provider_application_id,
+        workspaceId: row.workspace_id,
+        workspaceName: row.workspace_name,
+        baseUrl: row.base_url,
+        apiToken: row.api_token,
+        apiTokenId: row.api_token_id,
+        serviceAccountId: row.service_account_id,
+        scopes: stringArray(row.scopes),
+        tokenExpiresAt: row.token_expires_at,
+        chatWebhookId: row.chat_webhook_id,
+        chatWebhookSecret: row.chat_webhook_secret,
+        chatSigningSecret: row.chat_signing_secret,
       })),
     };
   }
@@ -4368,6 +4416,18 @@ class PgDatabase implements Database {
 
   findLinearConnectionForOrganization(organizationId: string, linearOrganizationId: string) {
     return this.connections.findLinearForOrganization(organizationId, linearOrganizationId);
+  }
+
+  bindOrbitConnection(input: BindOrbitConnectionInput) {
+    return this.connections.bindOrbit(input);
+  }
+
+  findOrbitConnection(workspaceId: string) {
+    return this.connections.findOrbit(workspaceId);
+  }
+
+  findOrbitConnectionForOrganization(organizationId: string, workspaceId: string) {
+    return this.connections.findOrbitForOrganization(organizationId, workspaceId);
   }
 
   findDiscordConnectionForOrganization(organizationId: string, guildId: string) {

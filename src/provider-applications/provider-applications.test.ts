@@ -1070,6 +1070,7 @@ function candidateConfigurationId(configuration: ProviderApplicationConfiguratio
   }
   if (configuration.provider === "linear") return configuration.clientId;
   if (configuration.provider === "telegram") return configuration.botToken;
+  if (configuration.provider === "orbit") return configuration.baseUrl;
   return configuration.applicationId;
 }
 

@@ -724,12 +724,156 @@ export const TELEGRAM_GUIDE: ProviderGuide = {
   receivesEvents: true,
 };
 
+export const ORBIT_GUIDE: ProviderGuide = {
+  provider: "orbit",
+  name: "Orbit",
+  summary: "Starts project-scoped workflows from Orbit tasks and optional chat channels",
+  portal: { label: "Open Orbit workspace settings", href: "https://orbit.example" },
+  formTitle: "Paste from Orbit",
+  summaryLabels: { identity: "Workspace", connections: "Workspaces" },
+  environmentVariables: [
+    "ORBIT_BASE_URL",
+    "ORBIT_API_TOKEN",
+    "ORBIT_WEBHOOK_SECRET",
+    "ORBIT_CHAT_WEBHOOK_URL",
+    "ORBIT_CHAT_SIGNING_SECRET",
+  ],
+  groups: [
+    {
+      id: "workspace",
+      steps: [
+        {
+          segments: [
+            { kind: "text", value: "In your Orbit workspace, open " },
+            { kind: "term", value: "Settings → API tokens" },
+            { kind: "text", value: " and create a token with " },
+            { kind: "term", value: "tasks:read" },
+            { kind: "text", value: " and " },
+            { kind: "term", value: "tasks:write" },
+            { kind: "text", value: "." },
+          ],
+        },
+        {
+          segments: [
+            { kind: "text", value: "Open " },
+            { kind: "term", value: "Settings → Webhooks" },
+            { kind: "text", value: ", choose " },
+            { kind: "term", value: "Add webhook" },
+            { kind: "text", value: ", and set this URL:" },
+          ],
+          urls: ["events"],
+        },
+        {
+          segments: [
+            {
+              kind: "text",
+              value: "Copy the workspace base URL, the API token, and the webhook signing secret.",
+            },
+          ],
+        },
+      ],
+      fields: [
+        {
+          name: "baseUrl",
+          label: "Orbit base URL",
+          kind: "text",
+          description: "The origin where Orbit is hosted, such as https://orbit.example.com",
+          identifier: "baseUrl",
+          required: "Enter the Orbit base URL",
+        },
+        {
+          name: "apiToken",
+          label: "API token",
+          kind: "secret",
+          description: "From Settings → API tokens, with tasks:read and tasks:write",
+          required: "Enter the API token",
+        },
+        {
+          name: "webhookSecret",
+          label: "Webhook signing secret",
+          kind: "secret",
+          description: "From Settings → Webhooks",
+          required: "Enter the webhook signing secret",
+        },
+      ],
+    },
+    {
+      id: "chat",
+      title: "Chat channel (optional)",
+      description: "Read mentions in an Orbit chat channel and reply in the thread",
+      steps: [
+        {
+          segments: [
+            { kind: "text", value: "In an Orbit channel, open " },
+            { kind: "term", value: "Edit channel → Integrations" },
+            { kind: "text", value: " and choose " },
+            { kind: "term", value: "New webhook" },
+            { kind: "text", value: "." },
+          ],
+        },
+        {
+          segments: [
+            { kind: "text", value: "Turn on " },
+            { kind: "term", value: "Interactivity" },
+            { kind: "text", value: " and " },
+            { kind: "term", value: "Send messages as events" },
+            { kind: "text", value: ", and set this callback URL:" },
+          ],
+          urls: ["chat"],
+        },
+        {
+          segments: [
+            {
+              kind: "text",
+              value: "Copy the chat webhook URL and signing secret.",
+            },
+          ],
+        },
+      ],
+      fields: [
+        {
+          name: "chatWebhookUrl",
+          label: "Chat webhook URL",
+          kind: "secret",
+          description: "From Edit channel → Integrations → New webhook",
+          required: "Enter the chat webhook URL",
+          optional: true,
+        },
+        {
+          name: "chatSigningSecret",
+          label: "Chat signing secret",
+          kind: "secret",
+          description: "Required when a chat webhook URL is set",
+          required: "Enter the chat signing secret",
+          optional: true,
+        },
+      ],
+    },
+  ],
+  urls: [
+    { key: "events", label: "Webhook URL", path: "/api/integrations/orbit/events" },
+    { key: "chat", label: "Chat callback URL", path: "/api/integrations/orbit/chat" },
+  ],
+  savingContinues: false,
+  actions: {
+    save: "Verify and save",
+    savePending: "Verifying…",
+    connect: "Connect Orbit workspace",
+    connectAgain: "Reconnect workspace",
+  },
+  verifiedMessage: "Orbit accepted these credentials",
+  requiresHttps: false,
+  httpsRequirement: (origin) => `Orbit delivers webhooks to ${origin}`,
+  receivesEvents: true,
+};
+
 export const PROVIDER_GUIDES: readonly ProviderGuide[] = [
   GITHUB_GUIDE,
   SLACK_GUIDE,
   DISCORD_GUIDE,
   LINEAR_GUIDE,
   TELEGRAM_GUIDE,
+  ORBIT_GUIDE,
 ];
 
 export function guideFor(provider: Provider): ProviderGuide {

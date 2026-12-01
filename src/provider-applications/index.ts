@@ -1,6 +1,11 @@
 import type { AccountAccessValue } from "../auth/organization-access.js";
-import type { BindLinearConnectionInput, BindSlackConnectionInput } from "../db/types.js";
+import type {
+  BindLinearConnectionInput,
+  BindOrbitConnectionInput,
+  BindSlackConnectionInput,
+} from "../db/types.js";
 import type { LinearInstallation } from "../providers/linear/client.js";
+import { verifyOrbitCredentials, type VerifiedOrbitWorkspace } from "../providers/orbit/client.js";
 import type { SlackSocketInstallationVerifier } from "../providers/slack/installation.js";
 import type { SlackDeliveryStatus } from "../triggers/slack/source/index.js";
 import { TRUSTED_REQUEST_ORIGIN_HEADER } from "../http/request-origin.js";
@@ -9,7 +14,7 @@ import { errorForLog, logger } from "../logger.js";
 import { sensitiveConfigurationValues } from "./internal/configuration-secrets.js";
 import { classifyFailure, reportFailure } from "../failures/index.js";
 
-export const PROVIDERS = ["github", "slack", "discord", "linear", "telegram"] as const;
+export const PROVIDERS = ["github", "slack", "discord", "linear", "telegram", "orbit"] as const;
 export type Provider = (typeof PROVIDERS)[number];
 
 export interface GitHubProviderApplicationConfiguration {
@@ -65,19 +70,31 @@ export interface TelegramProviderApplicationConfiguration {
   expectedVersion?: number;
 }
 
+export interface OrbitProviderApplicationConfiguration {
+  provider: "orbit";
+  baseUrl: string;
+  apiToken: string;
+  webhookSecret: string;
+  chatWebhookUrl?: string;
+  chatSigningSecret?: string;
+  expectedVersion?: number;
+}
+
 export type ProviderApplicationConfiguration =
   | GitHubProviderApplicationConfiguration
   | SlackProviderApplicationConfiguration
   | DiscordProviderApplicationConfiguration
   | LinearProviderApplicationConfiguration
-  | TelegramProviderApplicationConfiguration;
+  | TelegramProviderApplicationConfiguration
+  | OrbitProviderApplicationConfiguration;
 
 export type ProviderApplicationIdentity =
   | { provider: "github"; id: string; name: string; ownerLogin: string }
   | { provider: "slack"; id: string; name: string }
   | { provider: "discord"; id: string; name: string }
   | { provider: "linear"; id: string; name: string }
-  | { provider: "telegram"; id: string; name: string };
+  | { provider: "telegram"; id: string; name: string }
+  | { provider: "orbit"; id: string; name: string };
 
 export interface StoredProviderApplication {
   provider: Provider;
@@ -296,7 +313,11 @@ export type ProviderVerificationSubject =
   | "botToken"
   | "clientSecret"
   | "privateKey"
-  | "identityMismatch";
+  | "identityMismatch"
+  | "baseUrl"
+  | "apiToken"
+  | "chatWebhookUrl"
+  | "chatSigningSecret";
 
 export class ProviderVerificationError extends Error {
   constructor(
@@ -376,6 +397,12 @@ interface ProviderApplicationsOptions {
   ) => Promise<{ url: string }>;
   slackSocketVerifier?: SlackSocketInstallationVerifier;
   slackDelivery?: { status(): SlackDeliveryStatus; retry(): Promise<void> };
+  bindOrbitWorkspace?: (input: BindOrbitConnectionInput) => Promise<void>;
+  orbitVerifier?: (input: {
+    baseUrl: string;
+    apiToken: string;
+    chatWebhookUrl?: string;
+  }) => Promise<VerifiedOrbitWorkspace>;
 }
 
 export function createProviderApplications(
@@ -428,17 +455,18 @@ export function createProviderApplications(
           return [provider, view] as const;
         }),
       );
-      const [github, slack, discord, linear, telegram] = entries.map(([, view]) => view);
+      const [github, slack, discord, linear, telegram, orbit] = entries.map(([, view]) => view);
       if (
         github === undefined ||
         slack === undefined ||
         discord === undefined ||
         linear === undefined ||
-        telegram === undefined
+        telegram === undefined ||
+        orbit === undefined
       ) {
         throw new Error("provider overview is incomplete");
       }
-      return { callbackOrigin, providers: { github, slack, discord, linear, telegram } };
+      return { callbackOrigin, providers: { github, slack, discord, linear, telegram, orbit } };
     },
 
     async verifyAndSave(request, provider, input, surface) {
@@ -674,7 +702,8 @@ function acceptsEvents(configuration: ProviderApplicationConfiguration | undefin
   return (
     configuration.provider === "slack" ||
     configuration.provider === "linear" ||
-    configuration.provider === "telegram"
+    configuration.provider === "telegram" ||
+    configuration.provider === "orbit"
   );
 }
 
@@ -702,6 +731,8 @@ function publicIdentifiers(
       return { clientId: configuration.clientId };
     case "telegram":
       return {};
+    case "orbit":
+      return { baseUrl: configuration.baseUrl };
   }
   throw new Error("unknown provider configuration");
 }
@@ -1069,6 +1100,7 @@ async function verifyAndActivateProvider(
       expectedVersion: input.expectedVersion,
       updatedByUserId: account.account.id,
     });
+    await bindOrbitWorkspaceOnSave(options, account, identity, input);
     candidate.publish();
     candidate = undefined;
     return { status: "verified", provider, identity, configurationVersion: saved.version };
@@ -1089,6 +1121,43 @@ async function verifyAndActivateProvider(
     }
     throw new ProviderApplicationError("internal", undefined, { cause: error });
   }
+}
+
+async function bindOrbitWorkspaceOnSave(
+  options: ProviderApplicationsOptions,
+  account: AccountAccessValue,
+  identity: ProviderApplicationIdentity,
+  input: ProviderApplicationConfiguration,
+): Promise<void> {
+  if (
+    input.provider !== "orbit" ||
+    options.bindOrbitWorkspace === undefined ||
+    account.session.activeOrganizationId === null
+  ) {
+    return;
+  }
+  const verifyOrbit = options.orbitVerifier ?? verifyOrbitCredentials;
+  const verified = await verifyOrbit({
+    baseUrl: input.baseUrl,
+    apiToken: input.apiToken,
+    ...(input.chatWebhookUrl === undefined ? {} : { chatWebhookUrl: input.chatWebhookUrl }),
+  });
+  await options.bindOrbitWorkspace({
+    organizationId: account.session.activeOrganizationId,
+    userId: account.account.id,
+    providerApplicationId: identity.id,
+    workspaceId: verified.workspaceId,
+    workspaceName: verified.workspaceName,
+    baseUrl: verified.baseUrl,
+    apiToken: input.apiToken,
+    apiTokenId: verified.apiTokenId,
+    serviceAccountId: verified.serviceAccountId,
+    scopes: verified.scopes,
+    tokenExpiresAt: verified.tokenExpiresAt,
+    chatWebhookId: verified.chatWebhook?.webhookId ?? null,
+    chatWebhookSecret: verified.chatWebhook?.secret ?? null,
+    chatSigningSecret: input.chatSigningSecret ?? null,
+  });
 }
 
 function discordGatewayContext(failure: string): string {

@@ -52,7 +52,7 @@ import {
 } from "./panel-state.js";
 import { archiveProject, activityRunSnapshot, updateProjectSlug } from "./functions.js";
 const INTEGRATIONS_DESCRIPTION = "Where this organization's events come from";
-const CONNECTION_PROVIDERS = ["github", "discord", "slack", "linear", "telegram"] as const;
+const CONNECTION_PROVIDERS = ["github", "discord", "slack", "linear", "telegram", "orbit"] as const;
 type ConnectionProviderName = (typeof CONNECTION_PROVIDERS)[number];
 
 function IntegrationsLoading() {
@@ -125,7 +125,7 @@ export function OrganizationIntegrationsPanel() {
   const busy = connect.isPending || disconnect.isPending;
   const connectionActionLabel = (provider: ConnectionProviderName) => {
     if (
-      (provider === "slack" || provider === "linear") &&
+      (provider === "slack" || provider === "linear" || provider === "orbit") &&
       status.data[provider].status === "requiresReauthorization"
     ) {
       return "Reauthorize";
@@ -335,6 +335,13 @@ export function ProjectOverviewPanel() {
   if (!snapshot.ok) return snapshot.element;
   const data = snapshot.data;
   const base = `/o/${tenant.organization.slug}/projects/${data.project.slug}`;
+  const connectionCount =
+    data.connections.github.length +
+    data.connections.discord.length +
+    data.connections.slack.length +
+    data.connections.linear.length +
+    data.connections.telegram.length +
+    (data.connections.orbit ?? []).length;
   return (
     <>
       <PageHeader
@@ -353,15 +360,8 @@ export function ProjectOverviewPanel() {
         />
         <SetupCard
           label="Integrations"
-          ready={
-            data.connections.github.length +
-              data.connections.discord.length +
-              data.connections.telegram.length +
-              data.connections.slack.length +
-              data.connections.linear.length >
-            0
-          }
-          detail={`${String(data.connections.github.length + data.connections.discord.length + data.connections.slack.length + data.connections.linear.length + data.connections.telegram.length)} organization connections`}
+          ready={connectionCount > 0}
+          detail={`${String(connectionCount)} organization connections`}
         />
       </Section>
       <Section
@@ -753,12 +753,22 @@ function connectionRows(data: OrganizationSnapshot) {
       externalId: `${connection.chatTitle} · chat ${connection.chatId}`,
       status: "connected" as const,
     })),
+    ...(data.connections.orbit ?? []).map((connection) => ({
+      provider: "orbit" as const,
+      id: connection.id,
+      name: connection.slug,
+      externalId: `${connection.workspaceName} · ${connection.baseUrl}${connection.chatEnabled ? " · chat" : ""}`,
+      status: connection.requiresReauthorization
+        ? ("requiresReauthorization" as const)
+        : ("connected" as const),
+    })),
   ];
 }
 function providerLabel(provider: ConnectionProviderName) {
   if (provider === "github") return "GitHub";
   if (provider === "discord") return "Discord";
   if (provider === "telegram") return "Telegram";
+  if (provider === "orbit") return "Orbit";
   return provider === "slack" ? "Slack" : "Linear";
 }
 

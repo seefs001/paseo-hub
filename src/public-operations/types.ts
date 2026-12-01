@@ -48,6 +48,7 @@ export interface ConfigurationResources {
   slack: readonly { slug: string; teamName: string }[];
   linear: readonly { slug: string; organizationName: string }[];
   telegram: readonly { slug: string; chatTitle: string }[];
+  orbit?: readonly { slug: string; workspaceName: string }[];
 }
 
 export type ListConfigurationResourcesResult =

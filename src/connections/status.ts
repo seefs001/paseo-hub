@@ -9,6 +9,7 @@ const PROVIDER_NAMES = {
   slack: "Slack",
   linear: "Linear",
   telegram: "Telegram",
+  orbit: "Orbit",
 } as const;
 
 export function connectionsQueryKey(accountId: string, organizationId: string) {

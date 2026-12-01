@@ -10,7 +10,14 @@ import { withReference } from "../failures/reference.js";
  * nobody mapped cannot leak through as raw text.
  */
 
-export const CONNECTION_PROVIDERS = ["github", "discord", "slack", "linear", "telegram"] as const;
+export const CONNECTION_PROVIDERS = [
+  "github",
+  "discord",
+  "slack",
+  "linear",
+  "telegram",
+  "orbit",
+] as const;
 export type ConnectionProvider = (typeof CONNECTION_PROVIDERS)[number];
 
 export const connectionResultSchema = z.enum([
@@ -18,15 +25,18 @@ export const connectionResultSchema = z.enum([
   "discord_connected",
   "slack_connected",
   "linear_connected",
+  "orbit_connected",
   "github_disconnected",
   "discord_disconnected",
   "slack_disconnected",
   "linear_disconnected",
   "telegram_disconnected",
+  "orbit_disconnected",
   "github_cancelled",
   "discord_cancelled",
   "slack_cancelled",
   "linear_cancelled",
+  "orbit_cancelled",
   "github_approval_required",
   /** GitHub refused the authorization, or named an installation this attempt never verified. */
   "github_verification_rejected",
@@ -118,6 +128,7 @@ const PROVIDER_NAMES: Readonly<Record<ConnectionProvider, string>> = {
   slack: "Slack",
   linear: "Linear",
   telegram: "Telegram",
+  orbit: "Orbit",
 };
 
 export function connectionProviderName(provider: ConnectionProvider): string {
@@ -147,15 +158,18 @@ const RETURN_COPY: Readonly<Record<ConnectionResult, (name: string) => Connectio
   discord_connected: connected,
   slack_connected: connected,
   linear_connected: connected,
+  orbit_connected: connected,
   github_disconnected: disconnected,
   discord_disconnected: disconnected,
   slack_disconnected: disconnected,
   linear_disconnected: disconnected,
   telegram_disconnected: disconnected,
+  orbit_disconnected: disconnected,
   github_cancelled: (name) => cancelled("Authorization", name),
   slack_cancelled: (name) => cancelled("Installation", name),
   discord_cancelled: (name) => cancelled("Authorization", name),
   linear_cancelled: (name) => cancelled("Authorization", name),
+  orbit_cancelled: (name) => cancelled("Authorization", name),
   github_approval_required: (name) =>
     failed(
       name,

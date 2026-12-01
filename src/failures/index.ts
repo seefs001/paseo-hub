@@ -57,7 +57,7 @@ export function retryAdvice(error: unknown): RetryAdvice {
 export interface FailureContext {
   operation: string;
   component: string;
-  provider?: "github" | "slack" | "discord" | "linear" | "telegram" | "stripe";
+  provider?: "github" | "slack" | "discord" | "linear" | "telegram" | "orbit" | "stripe";
   requestId?: string;
   status?: number;
   organizationSlug?: string;

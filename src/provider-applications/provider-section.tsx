@@ -192,6 +192,15 @@ export function ProviderSection({
         }
         values[field.name] = field.kind === "text" ? text : rawValue(form, field.name);
       }
+      if (activeGuide.provider === "orbit") {
+        const hasChatUrl = values["chatWebhookUrl"] !== undefined;
+        const hasChatSecret = values["chatSigningSecret"] !== undefined;
+        if (hasChatUrl && !hasChatSecret) {
+          missing["chatSigningSecret"] = "Enter the chat signing secret";
+        } else if (!hasChatUrl && hasChatSecret) {
+          missing["chatWebhookUrl"] = "Enter the chat webhook URL";
+        }
+      }
       setErrors(missing);
       if (Object.keys(missing).length > 0) return;
       const expectedVersion =
@@ -585,7 +594,9 @@ function PasteForm({
           <FieldSet key={group.id} className="gap-4" disabled={busy}>
             {group.title === undefined || index === 0 ? null : (
               <p className="border-t pt-4 text-sm text-muted-foreground">
-                {group.title} — optional
+                {group.title.toLowerCase().includes("optional")
+                  ? group.title
+                  : `${group.title} — optional`}
               </p>
             )}
             {group.fields.map((field) => (

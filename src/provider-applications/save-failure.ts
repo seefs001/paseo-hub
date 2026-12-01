@@ -69,11 +69,11 @@ export function providerApplicationSaveFailure(
       { kind: "credentialsRejected", scrubValues },
     );
   }
-  if (provider === "slack" && code === "permissionMissing") {
+  if ((provider === "slack" || provider === "orbit") && code === "permissionMissing") {
     return respondWithFailure(
       error,
       report,
-      { fallback: slackPermissionMessage(errorContext(error)) },
+      { fallback: permissionMissingMessage(provider, errorContext(error)) },
       { kind: "permissionMissing", scrubValues },
     );
   }
@@ -101,7 +101,7 @@ export function providerApplicationSaveFailure(
       forbidden: `Only an instance operator can change the ${name} app. Nothing was saved.`,
       authentication: `Your session has expired. Nothing was saved. Sign in again, then verify again.`,
       credentialsRejected: credentialMessage(provider, errorContext(error)),
-      permissionMissing: `${name} accepted the credentials but the ${applicationNoun(provider)} is missing a permission Hub needs. Nothing was saved. Grant every permission listed in the setup steps, then verify again.`,
+      permissionMissing: permissionMissingMessage(provider, errorContext(error)),
       network: `Hub couldn't reach ${name}. Nothing was saved. Check this server's network, DNS, and TLS access to ${providerHost(provider)}, then verify again.`,
       timeout: `${name} didn't answer in time. Nothing was saved. Check this server's connection to ${providerHost(provider)}, then verify again.`,
       rateLimited: `${name} is rate limiting Hub. Nothing was saved. Wait a few minutes, then verify again.`,
@@ -118,6 +118,7 @@ export function providerHost(provider: Provider): string {
   if (provider === "slack") return "slack.com";
   if (provider === "linear") return "linear.app";
   if (provider === "telegram") return "api.telegram.org";
+  if (provider === "orbit") return "your Orbit server";
   return "discord.com";
 }
 
@@ -126,16 +127,18 @@ export function providerName(provider: Provider): string {
   if (provider === "slack") return "Slack";
   if (provider === "linear") return "Linear";
   if (provider === "telegram") return "Telegram";
+  if (provider === "orbit") return "Orbit";
   return "Discord";
 }
 
 /**
- * GitHub calls it an App, Discord an application, Slack an app, Telegram a bot. Use each
- * provider's own word.
+ * GitHub calls it an App, Discord an application, Slack an app, Telegram a bot, Orbit a workspace.
+ * Use each provider's own word.
  */
 function applicationNoun(provider: Provider): string {
   if (provider === "github") return "App";
   if (provider === "telegram") return "bot";
+  if (provider === "orbit") return "workspace";
   return "application";
 }
 
@@ -169,6 +172,21 @@ function credentialMessage(provider: Provider, subject: string | undefined): str
   if (provider === "telegram") {
     return "Telegram rejected the bot token. Nothing was saved. Ask @BotFather for the token with /token, copy all of it, then verify again.";
   }
+  if (provider === "orbit") {
+    if (subject === "baseUrl") {
+      return "Orbit base URL is invalid. Nothing was saved. Enter the origin where Orbit is hosted, such as https://orbit.example.com, then verify again.";
+    }
+    if (subject === "apiToken") {
+      return "Orbit rejected the API token. Nothing was saved. Open Settings → API tokens, copy a valid token, then verify again.";
+    }
+    if (subject === "chatWebhookUrl") {
+      return "Orbit rejected the chat webhook URL. Nothing was saved. Open Edit channel → Integrations, copy the full webhook URL on the same Orbit server, then verify again.";
+    }
+    if (subject === "chatSigningSecret") {
+      return "Orbit chat requires both a chat webhook URL and a chat signing secret. Nothing was saved. Copy the signing secret from Edit channel → Integrations, or clear both chat fields, then verify again.";
+    }
+    return "Orbit rejected these credentials. Nothing was saved. Check the Orbit base URL, API token, and optional chat webhook settings, then verify again.";
+  }
   if (provider === "linear") {
     return "Linear rejected these app credentials. Nothing was saved. Check the Client ID and Client Secret in the Linear application, then continue again.";
   }
@@ -181,11 +199,21 @@ function credentialMessage(provider: Provider, subject: string | undefined): str
   return "Slack rejected these app credentials. Nothing was saved. Check every value under Basic Information → App Credentials, then continue again.";
 }
 
+function permissionMissingMessage(provider: Provider, subject: string | undefined): string {
+  if (provider === "slack") return slackPermissionMessage(subject);
+  if (provider === "orbit") return orbitPermissionMessage();
+  return `${providerName(provider)} accepted the credentials but the ${applicationNoun(provider)} is missing a permission Hub needs. Nothing was saved. Grant every permission listed in the setup steps, then verify again.`;
+}
+
 function slackPermissionMessage(subject: string | undefined): string {
   if (subject === "appToken") {
     return "The app-level token is missing connections:write. Nothing was saved. Generate a new app-level token with that scope, then connect again.";
   }
   return "The bot token is missing permissions Hub needs. Nothing was saved. Reapply the Socket Mode manifest, reinstall the app in the workspace, then connect again.";
+}
+
+function orbitPermissionMessage(): string {
+  return "Orbit accepted the API token, but it is missing required scopes. Nothing was saved. Create a token under Settings → API tokens with tasks:read and tasks:write, then verify again.";
 }
 
 function identityMismatchMessage(provider: Provider): string {
@@ -197,6 +225,9 @@ function identityMismatchMessage(provider: Provider): string {
   }
   if (provider === "linear") {
     return "The Linear Client ID and Client Secret do not belong to the same application. Nothing was saved. Copy both from one Linear application, then continue again.";
+  }
+  if (provider === "orbit") {
+    return "These credentials belong to a different Orbit workspace. Nothing was saved. Copy the credentials from the same workspace, then verify again.";
   }
   return "The app-level token and bot token belong to different Slack apps. Nothing was saved. Copy both tokens from the same app, then connect again.";
 }

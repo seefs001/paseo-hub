@@ -1536,12 +1536,10 @@ function validateTriggerLaunchSecurity(trigger: CompiledTrigger): void {
   }
   if (isEditorEvent(trigger.on) && eventDefinition(trigger.on).origin === "hub") return;
   // A project scout is an intentionally autonomous, project-scoped policy. Every other
-  // externally-originated Linear action remains actor-allowlisted below.
-  if (trigger.on === "linear.issue_entered_scope") {
+  // externally-originated Linear or Orbit action remains actor-allowlisted below.
+  if (trigger.on === "linear.issue_entered_scope" || trigger.on === "orbit.task_entered_scope") {
     if (trigger.filters?.project === undefined) {
-      throw new Error(
-        `trigger ${trigger.name} requires filters.project for linear.issue_entered_scope`,
-      );
+      throw new Error(`trigger ${trigger.name} requires filters.project for ${trigger.on}`);
     }
     return;
   }

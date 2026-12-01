@@ -43,6 +43,10 @@ export function createDatabasePublicOperationRepository(
           organizationName: linearOrganizationName,
         })),
         telegram: (connections.telegram ?? []).map(({ slug, chatTitle }) => ({ slug, chatTitle })),
+        orbit: (connections.orbit ?? []).map(({ slug, workspaceName }) => ({
+          slug,
+          workspaceName,
+        })),
       };
     },
     async listSetupResources(organizationId) {

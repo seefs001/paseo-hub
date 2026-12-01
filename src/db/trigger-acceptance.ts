@@ -1,6 +1,7 @@
 import type { Locks } from "./runtime/locks/index.js";
 import { and, eq, isNull, or, lte, sql, isNotNull } from "drizzle-orm";
 import { linearConnectionRequiresReauthorization } from "../providers/linear/client.js";
+import { orbitConnectionRequiresReauthorization } from "../providers/orbit/client.js";
 import type { DatabaseRuntime, DrizzleHandle } from "./runtime/index.js";
 import * as schema from "./schema.js";
 import { ConnectionRepository, replaceGitHubRepositories } from "./connections.js";
@@ -8,6 +9,7 @@ import type {
   AcceptDiscordEventInput,
   AcceptGitHubEventInput,
   AcceptLinearEventInput,
+  AcceptOrbitEventInput,
   AcceptSlackEventInput,
   AcceptTelegramEventInput,
   GitHubInstallationSyncOwner,
@@ -56,8 +58,12 @@ export class ProviderEventAcceptanceRepository {
     return this.acceptProvider("linear", input.linearOrganizationId, input.projectId, input);
   }
 
+  acceptOrbit(input: AcceptOrbitEventInput): Promise<ProviderEventAcceptance> {
+    return this.acceptProvider("orbit", input.workspaceId, input.projectId, input);
+  }
+
   private async acceptProvider(
-    provider: "github" | "slack" | "discord" | "linear" | "telegram",
+    provider: "github" | "slack" | "discord" | "linear" | "telegram" | "orbit",
     externalId: number | string,
     resourceId: number | string | undefined,
     input: ProviderEventEvidence,
@@ -75,7 +81,8 @@ export class ProviderEventAcceptanceRepository {
       const dropReason =
         input.dropReason ??
         ((provider === "github" && "status" in connection && connection.status === "suspended") ||
-        (provider === "linear" && linearConnectionUnavailable(connection, input.receivedAt))
+        (provider === "linear" && linearConnectionUnavailable(connection, input.receivedAt)) ||
+        (provider === "orbit" && orbitConnectionUnavailable(connection, input.receivedAt))
           ? "configuration_unavailable"
           : undefined);
       const receipt = await claimProviderReceipt(transaction, {
@@ -457,6 +464,23 @@ function linearConnectionUnavailable(connection: object, receivedAt: Date): bool
   );
 }
 
+function orbitConnectionUnavailable(connection: object, receivedAt: Date): boolean {
+  if (!("scopes" in connection) || !isStringArray(connection.scopes)) return true;
+  if (
+    !("tokenExpiresAt" in connection) ||
+    (connection.tokenExpiresAt !== null && !(connection.tokenExpiresAt instanceof Date))
+  ) {
+    return true;
+  }
+  return orbitConnectionRequiresReauthorization(
+    {
+      scopes: connection.scopes,
+      tokenExpiresAt: connection.tokenExpiresAt,
+    },
+    receivedAt,
+  );
+}
+
 function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
@@ -565,7 +589,7 @@ function selectFirstRoutePerProject<Route extends { projectId: string }>(
 
 async function findConnection(
   transaction: HubTransaction,
-  provider: "github" | "slack" | "discord" | "linear" | "telegram",
+  provider: "github" | "slack" | "discord" | "linear" | "telegram" | "orbit",
   externalId: number | string,
 ) {
   if (provider === "github") {
@@ -616,6 +640,19 @@ async function findConnection(
       .limit(1);
     return row;
   }
+  if (provider === "orbit") {
+    const [row] = await transaction
+      .select({
+        id: schema.orbitConnections.id,
+        organizationId: schema.orbitConnections.organizationId,
+        scopes: schema.orbitConnections.scopes,
+        tokenExpiresAt: schema.orbitConnections.tokenExpiresAt,
+      })
+      .from(schema.orbitConnections)
+      .where(eq(schema.orbitConnections.workspaceId, String(externalId)))
+      .limit(1);
+    return row;
+  }
   const [row] = await transaction
     .select({
       id: schema.discordConnections.id,
@@ -631,7 +668,7 @@ async function claimProviderReceipt(
   transaction: HubTransaction,
   input: {
     organizationId: string;
-    provider: "github" | "slack" | "discord" | "linear" | "telegram" | "manual";
+    provider: "github" | "slack" | "discord" | "linear" | "telegram" | "orbit" | "manual";
     connectionId: string | null;
     resourceId: string | null;
     input: ProviderEventEvidence;

@@ -12,6 +12,7 @@ import {
 import { NormalizedDiscordMessageEventSchema } from "../triggers/discord/events.js";
 import { NormalizedSlackMentionEventSchema } from "../triggers/slack/events.js";
 import { NormalizedLinearEventSchema } from "../triggers/linear/events.js";
+import { NormalizedOrbitEventSchema } from "../triggers/orbit/events.js";
 import { NormalizedTelegramEventSchema } from "../triggers/telegram/events.js";
 import {
   classifyGitHubEvent,
@@ -25,6 +26,7 @@ export interface TriggerSummary {
     | "discord"
     | "linear"
     | "telegram"
+    | "orbit"
     | "manual"
     | "schedule"
     | "webhook";
@@ -49,6 +51,7 @@ export function summarizeTrigger(source: string, payload: unknown): TriggerSumma
   if (provider === "discord") return summarizeDiscord(payload);
   if (provider === "linear") return summarizeLinear(payload);
   if (provider === "telegram") return summarizeTelegram(payload);
+  if (provider === "orbit") return summarizeOrbit(payload);
   if (provider === "schedule") {
     return { provider, headline: "Scheduled run", actor: null, externalUrl: null };
   }
@@ -242,6 +245,38 @@ function summarizeLinear(payload: unknown): TriggerSummary {
     headline: `${prefix}: ${truncate(issue.title, 96)}`,
     actor: event.data.actor?.name ?? event.data.actor?.id ?? null,
     externalUrl: issue.url ?? null,
+  };
+}
+
+function summarizeOrbit(payload: unknown): TriggerSummary {
+  const event = NormalizedOrbitEventSchema.safeParse(payload);
+  if (!event.success) {
+    return { provider: "orbit", headline: "Orbit event", actor: null, externalUrl: null };
+  }
+  if (event.data.type === "task") {
+    const { task, actor } = event.data;
+    return {
+      provider: "orbit",
+      headline: `${task.identifier ?? "Task"}: ${truncate(task.title ?? "Task updated", 96)}`,
+      actor: actor.serviceAccountName ?? actor.userId,
+      externalUrl: task.url ?? null,
+    };
+  }
+  if (event.data.type === "chat_choice") {
+    const { choice } = event.data;
+    return {
+      provider: "orbit",
+      headline: `Chosen: ${truncate(choice.label, 88)}`,
+      actor: choice.user.username || choice.user.id,
+      externalUrl: null,
+    };
+  }
+  const text = event.data.text.trim();
+  return {
+    provider: "orbit",
+    headline: text.length > 0 ? truncate(text, 96) : "Orbit message",
+    actor: event.data.author.username || event.data.author.id,
+    externalUrl: null,
   };
 }
 

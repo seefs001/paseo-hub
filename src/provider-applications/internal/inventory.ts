@@ -1,5 +1,6 @@
 import type { DatabaseRuntime, QueryRow } from "../../db/runtime/index.js";
 import { linearConnectionRequiresReauthorization } from "../../providers/linear/client.js";
+import { orbitConnectionRequiresReauthorization } from "../../providers/orbit/client.js";
 import { hasRequiredSlackScopes } from "../../providers/slack/client.js";
 import type { Provider, ProviderApplicationInventory } from "../index.js";
 
@@ -11,6 +12,7 @@ interface ConnectionIdentityRow extends QueryRow {
   scopes: unknown;
   refresh_token?: unknown;
   access_token_expires_at?: unknown;
+  token_expires_at?: unknown;
 }
 
 /** @package */
@@ -28,7 +30,8 @@ export function createProviderApplicationInventory(
           row.action_needed ||
           (provider === "slack" &&
             (!Array.isArray(row.scopes) || !hasRequiredSlackScopes(row.scopes))) ||
-          (provider === "linear" && linearConnectionActionNeeded(row))
+          (provider === "linear" && linearConnectionActionNeeded(row)) ||
+          (provider === "orbit" && orbitConnectionActionNeeded(row))
             ? "actionNeeded"
             : "connected",
       }));
@@ -81,6 +84,7 @@ function connectionTable(provider: Provider): string {
   if (provider === "slack") return "slack_connections";
   if (provider === "linear") return "linear_connections";
   if (provider === "telegram") return "telegram_connections";
+  if (provider === "orbit") return "orbit_connections";
   return "discord_connections";
 }
 
@@ -109,6 +113,12 @@ function connectionIdentityQuery(provider: Provider): string {
                    false as action_needed, null::jsonb as scopes
             from telegram_connections order by connected_at`;
   }
+  if (provider === "orbit") {
+    return `select id::text as id, workspace_name as name,
+                   provider_application_id as application_id,
+                   false as action_needed, scopes, token_expires_at
+            from orbit_connections order by connected_at`;
+  }
   return `select id::text as id, guild_name as name,
                  provider_application_id as application_id,
                  false as action_needed, null::jsonb as scopes
@@ -125,6 +135,16 @@ function linearConnectionActionNeeded(row: ConnectionIdentityRow): boolean {
     scopes: row.scopes,
     refreshToken,
     accessTokenExpiresAt,
+  });
+}
+
+function orbitConnectionActionNeeded(row: ConnectionIdentityRow): boolean {
+  if (!isStringArray(row.scopes)) return true;
+  const tokenExpiresAt = optionalDate(row.token_expires_at);
+  if (tokenExpiresAt === undefined) return true;
+  return orbitConnectionRequiresReauthorization({
+    scopes: row.scopes,
+    tokenExpiresAt,
   });
 }
 

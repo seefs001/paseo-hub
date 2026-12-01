@@ -71,29 +71,28 @@ export const TriggerFilterSchema = z
       .meta({ description: "GitHub: the owner/name repository the event must come from." }),
     guild: z.string().min(1).optional().meta({ description: "Discord: the guild ID." }),
     workspace: z.string().min(1).optional().meta({ description: "Slack: the workspace ID." }),
-    project: z.string().min(1).optional().meta({ description: "Linear: the project UUID." }),
+    project: z.string().min(1).optional().meta({ description: "Linear or Orbit: the project ID." }),
     states: z
       .array(z.string().min(1))
       .min(1)
       .optional()
-      .meta({ description: "Linear: the eligible workflow-state IDs." }),
+      .meta({ description: "Linear or Orbit: the eligible workflow-state or status IDs." }),
     exclude_labels: z
       .array(z.string().min(1))
       .min(1)
       .optional()
-      .meta({ description: "Linear: label IDs which make an issue ineligible." }),
-    assignees: z
-      .array(z.string().min(1))
-      .min(1)
-      .optional()
-      .meta({ description: "Linear: user IDs which may be assigned to the issue." }),
+      .meta({ description: "Linear or Orbit: label IDs which make an issue or task ineligible." }),
+    assignees: z.array(z.string().min(1)).min(1).optional().meta({
+      description: "Linear or Orbit: user IDs which may be assigned to the issue or task.",
+    }),
     channels: z
       .array(z.string().min(1))
       .optional()
-      .meta({ description: "Slack, Discord, or Telegram channel or chat IDs." }),
+      .meta({ description: "Slack, Discord, Telegram, or Orbit channel or chat IDs." }),
     /**
      * Discord: unmentioned messages continue a conversation in a thread the bot started.
      * Telegram: unaddressed messages continue a conversation in its topic or reply chain.
+     * Orbit: unmentioned messages continue a conversation in an Orbit chat thread.
      */
     thread_messages: z.boolean().optional(),
     /** Reactions which start a run: a Unicode emoji, or a custom Discord emoji's name or ID. */
@@ -178,7 +177,7 @@ export const TriggerOutputSchema = z
   .object({
     max: z.number().int().positive().optional(),
     required: z.boolean().optional(),
-    /** Discord and Telegram replies: the agent may attach buttons; a click continues the run. */
+    /** Discord, Telegram, and Orbit replies: the agent may attach buttons; a click continues the run. */
     choices: z.boolean().optional(),
   })
   .strict()
@@ -191,7 +190,7 @@ export const TriggerAttentionNotificationSchema = z
   .object({
     output: z.string().regex(EVENT_NAME).meta({
       description:
-        "Output capability to notify when the agent waits for approval, such as telegram.reply, slack.reply, or discord.reply.",
+        "Output capability to notify when the agent waits for approval, such as telegram.reply, slack.reply, discord.reply, or orbit.reply.",
     }),
     after: z
       .string()

@@ -45,6 +45,12 @@ const linearStatusSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("requiresReauthorization") }),
   z.object({ status: z.literal("connected") }),
 ]);
+const orbitStatusSchema = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("notConfigured") }),
+  z.object({ status: z.literal("disconnected") }),
+  z.object({ status: z.literal("requiresReauthorization") }),
+  z.object({ status: z.literal("connected") }),
+]);
 export const connectionStatusSchema = z.object({
   canManage: z.boolean(),
   github: githubStatusSchema,
@@ -53,6 +59,8 @@ export const connectionStatusSchema = z.object({
   linear: linearStatusSchema,
   // Absent where a Hub composes no Telegram registration.
   telegram: telegramStatusSchema.default({ status: "notConfigured" }),
+  // Absent where a Hub composes no Orbit registration.
+  orbit: orbitStatusSchema.default({ status: "notConfigured" }),
 });
 const scopeSchema = z.object({
   organizationSlug: z.string().min(1),
@@ -165,6 +173,7 @@ const CONNECTION_OPERATIONS = {
   slack: { start: "slackStart", disconnect: "slackDisconnect" },
   linear: { start: "linearStart", disconnect: "linearDisconnect" },
   telegram: { start: "telegramStart", disconnect: "telegramDisconnect" },
+  orbit: { start: "orbitStart", disconnect: "orbitDisconnect" },
 } as const;
 
 function connectionContext(

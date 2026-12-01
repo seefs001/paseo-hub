@@ -109,7 +109,14 @@ describe("pre-provider-app connection upgrade", () => {
         });
 
         assert.deepEqual(failures, []);
-        assert.deepEqual(runtime.published, ["github", "slack", "discord", "linear", "telegram"]);
+        assert.deepEqual(runtime.published, [
+          "github",
+          "slack",
+          "discord",
+          "linear",
+          "telegram",
+          "orbit",
+        ]);
         for (const provider of ["github", "slack", "discord"] as const) {
           assert.deepEqual(
             (await inventory.connectedIdentities(provider)).map(
@@ -175,6 +182,12 @@ const ENVIRONMENT_APPLICATIONS = {
     webhookSecret: "linear-webhook-secret",
   },
   telegram: { provider: "telegram", botToken: "100:telegram-token" },
+  orbit: {
+    provider: "orbit",
+    baseUrl: "https://orbit.example.test",
+    apiToken: "orb_test",
+    webhookSecret: "whsec_dGVzdA==",
+  },
 } satisfies Record<Provider, ProviderApplicationConfiguration>;
 
 async function legacyDatabase(engine: "PGlite" | "PostgreSQL"): Promise<{
@@ -331,6 +344,9 @@ function identity(configuration: ProviderApplicationConfiguration): ProviderAppl
   }
   if (configuration.provider === "telegram") {
     return { provider: "telegram", id: "100", name: "@telegram_bot" };
+  }
+  if (configuration.provider === "orbit") {
+    return { provider: "orbit", id: "orbit-ws-1", name: "Orbit Workspace" };
   }
   return { provider: "discord", id: configuration.applicationId, name: "Discord app" };
 }

@@ -334,7 +334,7 @@ export class ActivityRepository implements ActivityStore {
       `select receipts.id, receipts.provider, receipts.source, receipts.repo,
               receipts.delivery_id, receipts.received_at, receipts.dropped_reason,
               receipts.resource_id,
-              coalesce(github.slug, slack.slug, discord.slug, linear.slug, telegram.slug) as connection_slug,
+              coalesce(github.slug, slack.slug, discord.slug, linear.slug, telegram.slug, orbit.slug) as connection_slug,
               ${PAYLOAD_COLUMNS}
        from provider_event_receipts receipts
        left join github_connections github
@@ -347,6 +347,8 @@ export class ActivityRepository implements ActivityStore {
          on receipts.provider = 'linear' and linear.id = receipts.connection_id
        left join telegram_connections telegram
          on receipts.provider = 'telegram' and telegram.id = receipts.connection_id
+       left join orbit_connections orbit
+         on receipts.provider = 'orbit' and orbit.id = receipts.connection_id
        ${PAYLOAD_PRINTED}
        where receipts.organization_id = $1 and receipts.id = $2 and ${UNMATCHED_PREDICATE}
          and not exists (

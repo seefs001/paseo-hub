@@ -34,7 +34,14 @@ export type AgentExecutionStatus = (typeof AGENT_EXECUTION_STATUSES)[number];
 export const PROJECT_STATUSES = ["active", "archived"] as const;
 export const CONFIGURATION_SOURCE_KINDS = ["github", "manual"] as const;
 export const TRIGGER_FORMATS = ["single_run", "legacy_multistep"] as const;
-export const CONNECTION_PROVIDERS = ["github", "slack", "discord", "linear", "telegram"] as const;
+export const CONNECTION_PROVIDERS = [
+  "github",
+  "slack",
+  "discord",
+  "linear",
+  "telegram",
+  "orbit",
+] as const;
 
 export type MachineSource =
   | { kind: "manual"; userId?: string }
@@ -106,7 +113,7 @@ export const providerEventReceipts = pgTable(
       .where(sql`${table.droppedReason} in (${UNMATCHED_DROP_REASONS})`),
     check(
       "provider_event_receipts_provider_check",
-      sql`${table.provider} in ('github', 'slack', 'discord', 'linear', 'telegram', 'manual', 'schedule', 'webhook')`,
+      sql`${table.provider} in ('github', 'slack', 'discord', 'linear', 'telegram', 'orbit', 'manual', 'schedule', 'webhook')`,
     ),
   ],
 );
@@ -277,7 +284,7 @@ export const projectTriggerRoutes = pgTable(
     }).onDelete("cascade"),
     check(
       "project_trigger_routes_provider_check",
-      sql`${table.provider} in ('github', 'slack', 'discord', 'linear', 'telegram')`,
+      sql`${table.provider} in ('github', 'slack', 'discord', 'linear', 'telegram', 'orbit')`,
     ),
   ],
 );
@@ -935,7 +942,9 @@ export const organizationConnectionAttempts = pgTable(
   "organization_connection_attempts",
   {
     id: uuid().defaultRandom().primaryKey(),
-    provider: text().$type<"github" | "discord" | "slack" | "linear" | "telegram">().notNull(),
+    provider: text()
+      .$type<"github" | "discord" | "slack" | "linear" | "telegram" | "orbit">()
+      .notNull(),
     phase: text()
       .$type<
         | "github_setup"
@@ -945,6 +954,7 @@ export const organizationConnectionAttempts = pgTable(
         | "slack_authorization"
         | "linear_authorization"
         | "telegram_authorization"
+        | "orbit_authorization"
       >()
       .notNull(),
     stateVerifier: text("state_verifier").notNull().unique(),
@@ -975,11 +985,11 @@ export const organizationConnectionAttempts = pgTable(
     index("organization_connection_attempts_expiry_idx").on(table.expiresAt),
     check(
       "organization_connection_attempts_provider_check",
-      sql`${table.provider} in ('github', 'discord', 'slack', 'linear', 'telegram')`,
+      sql`${table.provider} in ('github', 'discord', 'slack', 'linear', 'telegram', 'orbit')`,
     ),
     check(
       "organization_connection_attempts_phase_check",
-      sql`${table.phase} in ('github_setup', 'github_user_authorization', 'github_selection', 'discord_authorization', 'slack_authorization', 'linear_authorization', 'telegram_authorization')`,
+      sql`${table.phase} in ('github_setup', 'github_user_authorization', 'github_selection', 'discord_authorization', 'slack_authorization', 'linear_authorization', 'telegram_authorization', 'orbit_authorization')`,
     ),
     check(
       "organization_connection_attempts_shape_check",
@@ -989,7 +999,8 @@ export const organizationConnectionAttempts = pgTable(
         or (${table.phase} = 'discord_authorization' and ${table.provider} = 'discord' and ${table.candidateExternalId} is null and ${table.pkceVerifier} is null and ${table.installationChoices} is null)
         or (${table.phase} = 'slack_authorization' and ${table.provider} = 'slack' and ${table.candidateExternalId} is null and ${table.pkceVerifier} is null and ${table.installationChoices} is null)
         or (${table.phase} = 'linear_authorization' and ${table.provider} = 'linear' and ${table.candidateExternalId} is null and ${table.pkceVerifier} is null and ${table.installationChoices} is null)
-        or (${table.phase} = 'telegram_authorization' and ${table.provider} = 'telegram' and ${table.candidateExternalId} is null and ${table.pkceVerifier} is null and ${table.installationChoices} is null)`,
+        or (${table.phase} = 'telegram_authorization' and ${table.provider} = 'telegram' and ${table.candidateExternalId} is null and ${table.pkceVerifier} is null and ${table.installationChoices} is null)
+        or (${table.phase} = 'orbit_authorization' and ${table.provider} = 'orbit' and ${table.candidateExternalId} is null and ${table.pkceVerifier} is null and ${table.installationChoices} is null)`,
     ),
   ],
 );
@@ -1186,7 +1197,7 @@ export const conversationChoices = pgTable(
     projectId: uuid("project_id")
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
-    provider: text().$type<"discord" | "telegram">().notNull(),
+    provider: text().$type<"discord" | "telegram" | "orbit">().notNull(),
     connectionId: uuid("connection_id").notNull(),
     triggerName: text("trigger_name").notNull(),
     conversationKey: text("conversation_key").notNull(),
@@ -1205,7 +1216,10 @@ export const conversationChoices = pgTable(
   },
   (table) => [
     index("conversation_choices_expiry_idx").on(table.expiresAt),
-    check("conversation_choices_provider_check", sql`${table.provider} in ('discord', 'telegram')`),
+    check(
+      "conversation_choices_provider_check",
+      sql`${table.provider} in ('discord', 'telegram', 'orbit')`,
+    ),
   ],
 );
 
@@ -1273,6 +1287,49 @@ export const linearConnections = pgTable(
     uniqueIndex("linear_connections_organization_external_unique").on(
       table.organizationId,
       table.linearOrganizationId,
+    ),
+  ],
+);
+
+/**
+ * One Orbit workspace connection per Orbit workspace ID. Holds the workspace API token (and
+ * optional two-way chat webhook credentials) for both task triggers and chat channel triggers.
+ */
+export const orbitConnections = pgTable(
+  "orbit_connections",
+  {
+    id: uuid().defaultRandom().primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    workspaceId: text("workspace_id").notNull().unique(),
+    providerApplicationId: text("provider_application_id"),
+    slug: text().notNull(),
+    workspaceName: text("workspace_name").notNull(),
+    baseUrl: text("base_url").notNull(),
+    apiToken: text("api_token").notNull(),
+    apiTokenId: text("api_token_id").notNull(),
+    serviceAccountId: text("service_account_id"),
+    scopes: jsonb()
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    tokenExpiresAt: timestamp("token_expires_at", { withTimezone: true }),
+    chatWebhookId: text("chat_webhook_id"),
+    chatWebhookSecret: text("chat_webhook_secret"),
+    chatSigningSecret: text("chat_signing_secret"),
+    connectedByUserId: text("connected_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    connectedAt: timestamp("connected_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("orbit_connections_id_organization_unique").on(table.id, table.organizationId),
+    uniqueIndex("orbit_connections_organization_slug_unique").on(table.organizationId, table.slug),
+    uniqueIndex("orbit_connections_organization_workspace_unique").on(
+      table.organizationId,
+      table.workspaceId,
     ),
   ],
 );
@@ -1470,7 +1527,7 @@ export const runtimeProviderConfiguration = pgTable(
   (table) => [
     check(
       "runtime_provider_configuration_provider_check",
-      sql`${table.provider} in ('github', 'slack', 'discord', 'linear', 'telegram')`,
+      sql`${table.provider} in ('github', 'slack', 'discord', 'linear', 'telegram', 'orbit')`,
     ),
     check("runtime_provider_configuration_version_check", sql`${table.version} > 0`),
   ],
@@ -1487,7 +1544,7 @@ export const runtimeProviderActivations = pgTable(
   (table) => [
     check(
       "runtime_provider_activation_provider_check",
-      sql`${table.provider} in ('github', 'slack', 'discord', 'linear', 'telegram')`,
+      sql`${table.provider} in ('github', 'slack', 'discord', 'linear', 'telegram', 'orbit')`,
     ),
     check("runtime_provider_activation_version_check", sql`${table.configurationVersion} >= 0`),
   ],

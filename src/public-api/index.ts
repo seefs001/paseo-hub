@@ -421,6 +421,7 @@ function configurationResourcesResponse(
         slack: result.slack,
         linear: result.linear,
         telegram: result.telegram,
+        orbit: result.orbit ?? [],
       })
     : infrastructureProblem(requestId);
 }

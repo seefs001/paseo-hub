@@ -25,6 +25,7 @@ interface EventDefinition {
     | "discord"
     | "linear"
     | "telegram"
+    | "orbit"
     | "manual"
     | "schedule"
     | "webhook";
@@ -112,6 +113,9 @@ const EVENTS = {
   "linear.issue_entered_scope": event("linear", "Linear issue entered scope"),
   "linear.issue_assigned": event("linear", "Linear issue assigned"),
   "linear.comment_created": event("linear", "Linear comment created"),
+  "orbit.task_entered_scope": event("orbit", "Orbit task entered scope"),
+  "orbit.task_assigned": event("orbit", "Orbit task assigned"),
+  "orbit.mention": event("orbit", "Orbit chat mention"),
 };
 
 export type EditorEvent = keyof typeof EVENTS;
@@ -135,6 +139,7 @@ const PROVIDERS: readonly EventDefinition["provider"][] = [
   "discord",
   "linear",
   "telegram",
+  "orbit",
   "manual",
   "schedule",
   "webhook",

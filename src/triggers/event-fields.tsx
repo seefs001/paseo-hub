@@ -82,11 +82,7 @@ export function EventFields({
               ? "Continue in replies and topics without a mention"
               : "Continue in threads without a mention"
           }
-          description={
-            value.event.startsWith("telegram.")
-              ? "In a reply chain or topic this trigger's agent is working in, any message from an allowed user continues that agent. In a group, Telegram sends such messages only to an administrator bot or one with privacy mode off."
-              : "In a thread this trigger's agent is working in, any message from an allowed user continues that agent. Elsewhere a message still has to mention the bot."
-          }
+          description={threadMessagesDescription(value.event)}
           checked={value.threadMessages === true}
           onChange={(checked) => {
             const { threadMessages: _previous, ...rest } = value;
@@ -113,6 +109,16 @@ export function EventFields({
       })}
     </>
   );
+}
+
+function threadMessagesDescription(event: string): string {
+  if (event.startsWith("telegram.")) {
+    return "In a reply chain or topic this trigger's agent is working in, any message from an allowed user continues that agent. In a group, Telegram sends such messages only to an administrator bot or one with privacy mode off.";
+  }
+  if (event.startsWith("orbit.")) {
+    return "In an Orbit thread this trigger's agent is working in, any message from an allowed user continues that agent. Elsewhere a message still has to mention the bot.";
+  }
+  return "In a thread this trigger's agent is working in, any message from an allowed user continues that agent. Elsewhere a message still has to mention the bot.";
 }
 
 /** A channel reads as Discord shows it, under its category, and is found by name, category, or ID. */

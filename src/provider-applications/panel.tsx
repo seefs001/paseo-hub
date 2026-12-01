@@ -156,7 +156,7 @@ export function AppSetupEntry({
     <AuthLayout width="xl">
       <PageHeader
         title="Set up your apps"
-        description="Paseo Hub talks to GitHub, Slack, Discord, and Linear through apps you create and own"
+        description="Paseo Hub talks to GitHub, Slack, Discord, Linear, Telegram, and Orbit through apps you create and own"
         focusOnMount
       />
       <div className="grid min-w-0 gap-6">
@@ -205,7 +205,7 @@ export function AppsPanel() {
     <>
       <PageHeader
         title="Apps"
-        description="GitHub, Slack, Discord, and Linear apps Hub uses to reach your workspaces"
+        description="GitHub, Slack, Discord, Linear, Telegram, and Orbit apps Hub uses to reach your workspaces"
       />
       <ProviderApplications surface="apps" organizationId={account.organization.id} />
     </>

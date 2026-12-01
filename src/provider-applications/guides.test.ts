@@ -93,6 +93,7 @@ test("only Discord has no inbound events to wait for", () => {
       ["discord", false],
       ["linear", true],
       ["telegram", true],
+      ["orbit", true],
     ],
   );
 });
@@ -297,6 +298,7 @@ test("each provider names the panel the operator pastes into after that provider
       "Paste from Discord",
       "Paste from Linear",
       "Paste from @BotFather",
+      "Paste from Orbit",
     ],
   );
 });

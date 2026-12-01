@@ -15,12 +15,15 @@ import { DISCORD_EVENT_SOURCES } from "../../triggers/discord/provider.js";
 import { createGitHubRegistration } from "../../providers/github/index.js";
 import { GITHUB_CONNECTION_ACTIONS } from "../../providers/github/connection.js";
 import { createLinearRegistration } from "../../providers/linear/index.js";
+import { createOrbitRegistration } from "../../providers/orbit/index.js";
 import type {
   ProviderRegistration,
+  ProviderRequestRegistration,
   TriggerProviderResources,
 } from "../../providers/registration.js";
 import { createSlackRegistration } from "../../providers/slack/index.js";
 import { createTelegramRegistration } from "../../providers/telegram/index.js";
+import { ORBIT_EVENT_SOURCES } from "../../triggers/orbit/provider.js";
 import { TELEGRAM_EVENT_SOURCES } from "../../triggers/telegram/provider.js";
 import type { TriggerHandler, TriggerProvider, TriggerSource } from "../../triggers/index.js";
 import type {
@@ -95,13 +98,14 @@ export class DynamicProviderRuntime implements ProviderRuntimeOwner {
     ["discord", emptySlot()],
     ["linear", emptySlot()],
     ["telegram", emptySlot()],
+    ["orbit", emptySlot()],
   ]);
   private readonly stable = new Map<Provider, ProviderRegistration>();
   private slackInstallationHandler: SlackInstallationHandler | undefined;
   private linearInstallationHandler: LinearInstallationHandler | undefined;
 
   constructor(private readonly options: DynamicProviderRuntimeOptions) {
-    for (const provider of ["github", "slack", "discord", "linear", "telegram"] as const) {
+    for (const provider of ["github", "slack", "discord", "linear", "telegram", "orbit"] as const) {
       this.stable.set(provider, this.stableRegistration(provider));
     }
   }
@@ -113,6 +117,7 @@ export class DynamicProviderRuntime implements ProviderRuntimeOwner {
       this.stable.get("slack")!,
       this.stable.get("linear")!,
       this.stable.get("telegram")!,
+      this.stable.get("orbit")!,
     ];
   }
 
@@ -268,6 +273,22 @@ export class DynamicProviderRuntime implements ProviderRuntimeOwner {
     }
     if (configuration.provider === "telegram") {
       return createTelegramRegistration({ ...shared, configuration });
+    }
+    if (configuration.provider === "orbit") {
+      return createOrbitRegistration({
+        ...shared,
+        configuration: {
+          baseUrl: configuration.baseUrl,
+          apiToken: configuration.apiToken,
+          webhookSecret: configuration.webhookSecret,
+          ...(configuration.chatWebhookUrl === undefined
+            ? {}
+            : { chatWebhookUrl: configuration.chatWebhookUrl }),
+          ...(configuration.chatSigningSecret === undefined
+            ? {}
+            : { chatSigningSecret: configuration.chatSigningSecret }),
+        },
+      });
     }
     if (configuration.provider === "linear") {
       return createLinearRegistration({
@@ -432,7 +453,7 @@ export class DynamicProviderRuntime implements ProviderRuntimeOwner {
         {
           type: `${provider}.reply`,
           tool: replyToolFor(provider),
-          choices: provider === "discord" || provider === "telegram",
+          choices: provider === "discord" || provider === "telegram" || provider === "orbit",
           available: (context) => {
             const output = slot.active?.registration.outputs.find(
               (candidate) => candidate.type === `${provider}.reply`,
@@ -451,21 +472,7 @@ export class DynamicProviderRuntime implements ProviderRuntimeOwner {
           },
         },
       ],
-      requests:
-        provider === "discord"
-          ? []
-          : [
-              {
-                name: provider === "github" ? "webhook" : `${provider}.events`,
-                handle: (request) => {
-                  const active = slot.active;
-                  const handler = active?.registration.requests[0];
-                  return active === undefined || handler === undefined
-                    ? Promise.resolve(new Response("Not Found", { status: 404 }))
-                    : this.withLease(active, () => handler.handle(request));
-                },
-              },
-            ],
+      requests: this.requestRegistrations(provider, slot),
       ...(provider === "discord"
         ? {
             discordChannels: (guildId: string) => {
@@ -494,6 +501,39 @@ export class DynamicProviderRuntime implements ProviderRuntimeOwner {
           }
         : {}),
     };
+  }
+
+  private requestRegistrations(
+    provider: Provider,
+    slot: Slot,
+  ): readonly ProviderRequestRegistration[] {
+    if (provider === "discord") return [];
+    if (provider === "orbit") {
+      return (["orbit.events", "orbit.chat"] as const).map((name) => ({
+        name,
+        handle: (request: Request) => {
+          const active = slot.active;
+          const handler = active?.registration.requests.find(
+            (candidate) => candidate.name === name,
+          );
+          return active === undefined || handler === undefined
+            ? Promise.resolve(new Response("Not Found", { status: 404 }))
+            : this.withLease(active, () => handler.handle(request));
+        },
+      }));
+    }
+    return [
+      {
+        name: provider === "github" ? "webhook" : `${provider}.events`,
+        handle: (request) => {
+          const active = slot.active;
+          const handler = active?.registration.requests[0];
+          return active === undefined || handler === undefined
+            ? Promise.resolve(new Response("Not Found", { status: 404 }))
+            : this.withLease(active, () => handler.handle(request));
+        },
+      },
+    ];
   }
 
   private slot(provider: Provider): Slot {
@@ -656,7 +696,7 @@ function emptySlot(): Slot {
 
 function actionNames(provider: Provider): readonly string[] {
   if (provider === "github") return GITHUB_CONNECTION_ACTIONS;
-  if (provider === "telegram") return ["start", "disconnect"];
+  if (provider === "telegram" || provider === "orbit") return ["start", "disconnect"];
   return ["start", "disconnect", "callback"];
 }
 
@@ -665,6 +705,7 @@ function eventNames(provider: Provider): TriggerProvider["eventNames"] {
   if (provider === "discord") return DISCORD_EVENT_SOURCES;
   if (provider === "linear") return ["linear.issue", "linear.comment"];
   if (provider === "telegram") return TELEGRAM_EVENT_SOURCES;
+  if (provider === "orbit") return ORBIT_EVENT_SOURCES;
   return GITHUB_TRIGGER_SOURCE_NAMES;
 }
 
@@ -720,6 +761,8 @@ async function retire(provider: Provider, active: ActiveRegistration): Promise<v
 
 function replyToolFor(provider: Provider): OutputToolDefinition {
   if (provider === "discord") return discordReplyOutputTool;
-  if (provider === "linear" || provider === "telegram") return replyWithFilesOutputTool;
+  if (provider === "linear" || provider === "telegram" || provider === "orbit") {
+    return replyWithFilesOutputTool;
+  }
   return replyOutputTool;
 }

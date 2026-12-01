@@ -224,7 +224,9 @@ export async function handleConnections(
     | "linearDisconnect"
     | "linearCallback"
     | "telegramStart"
-    | "telegramDisconnect",
+    | "telegramDisconnect"
+    | "orbitStart"
+    | "orbitDisconnect",
 ): Promise<Response> {
   const runtime = await getApplication();
   if (operation === "status") return runtime.connectionStatus(request);
@@ -251,6 +253,8 @@ const CONNECTION_ACTIONS = {
   linearCallback: { provider: "linear", name: "callback" },
   telegramStart: { provider: "telegram", name: "start" },
   telegramDisconnect: { provider: "telegram", name: "disconnect" },
+  orbitStart: { provider: "orbit", name: "start" },
+  orbitDisconnect: { provider: "orbit", name: "disconnect" },
 } as const;
 
 export async function resolveOrganizationResources(

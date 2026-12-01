@@ -146,6 +146,9 @@ async function createProductionRuntime(): Promise<ApplicationRuntime> {
         retry: () => providerRuntime.slackDelivery()?.retry() ?? Promise.resolve(),
       },
       inventory: providerInventory,
+      bindOrbitWorkspace: async (input) => {
+        await database.bindOrbitConnection(input);
+      },
       callbackOrigin: (request) => resolveCallbackOrigin(request, identity.explicitAppUrl),
       beginCandidateConnection: async (request, organizationId, returnRoute, begin) => {
         const organizationSlug = await providerInventory.organizationSlug(organizationId);

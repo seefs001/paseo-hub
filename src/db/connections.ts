@@ -13,6 +13,7 @@ import type {
   BindDiscordConnectionInput,
   BindGitHubConnectionInput,
   BindLinearConnectionInput,
+  BindOrbitConnectionInput,
   BindSlackConnectionInput,
   BindTelegramConnectionInput,
   BoundTelegramConnection,
@@ -27,6 +28,7 @@ import type {
   GitHubConnectionRecord,
   LinearConnectionRecord,
   LinearConnectionRefreshOperation,
+  OrbitConnectionRecord,
   ReadConnectionAttemptInput,
   SlackConnectionRecord,
   StartConnectionAttemptInput,
@@ -770,6 +772,26 @@ export class ConnectionRepository {
           accessToken: connection.accessToken,
         } as const;
       }
+      if (provider === "orbit") {
+        const [connection] = await transaction
+          .select({ workspaceId: schema.orbitConnections.workspaceId })
+          .from(schema.orbitConnections)
+          .where(
+            and(
+              eq(schema.orbitConnections.id, connectionId),
+              eq(schema.orbitConnections.organizationId, access.organizationId),
+            ),
+          )
+          .for("update");
+        if (connection === undefined) throw new ConnectionAccessDeniedError();
+        await transaction
+          .delete(schema.projectTriggerRoutes)
+          .where(eq(schema.projectTriggerRoutes.connectionId, connectionId));
+        await transaction
+          .delete(schema.orbitConnections)
+          .where(eq(schema.orbitConnections.id, connectionId));
+        return { provider, workspaceId: connection.workspaceId } as const;
+      }
       const [connection] = await transaction
         .select({
           teamId: schema.slackConnections.teamId,
@@ -874,6 +896,98 @@ export class ConnectionRepository {
       )
       .limit(1);
     return row === undefined ? undefined : linearConnection(row);
+  }
+
+  async bindOrbit(input: BindOrbitConnectionInput): Promise<OrbitConnectionRecord> {
+    return this.runtime.transaction(async (runtimeTransaction) => {
+      const transaction = runtimeTransaction.drizzle();
+      await lockExternal(this.locks, runtimeTransaction, "orbit", input.workspaceId);
+      const [existing] = await transaction
+        .select()
+        .from(schema.orbitConnections)
+        .where(eq(schema.orbitConnections.workspaceId, input.workspaceId))
+        .for("update");
+      if (existing !== undefined && existing.organizationId !== input.organizationId) {
+        throw new ConnectionConflictError();
+      }
+      if (existing !== undefined) {
+        const [updated] = await transaction
+          .update(schema.orbitConnections)
+          .set({
+            providerApplicationId: input.providerApplicationId,
+            workspaceName: input.workspaceName,
+            baseUrl: input.baseUrl,
+            apiToken: input.apiToken,
+            apiTokenId: input.apiTokenId,
+            serviceAccountId: input.serviceAccountId,
+            scopes: input.scopes,
+            tokenExpiresAt: input.tokenExpiresAt,
+            chatWebhookId: input.chatWebhookId,
+            chatWebhookSecret: input.chatWebhookSecret,
+            chatSigningSecret: input.chatSigningSecret,
+            connectedByUserId: input.userId,
+            updatedAt: sql`clock_timestamp()`,
+          })
+          .where(eq(schema.orbitConnections.id, existing.id))
+          .returning();
+        if (updated === undefined) throw new Error("Orbit connection update returned no row");
+        return orbitConnection(updated);
+      }
+      const slug = await uniqueConnectionSlug(
+        transaction,
+        input.organizationId,
+        "orbit",
+        input.workspaceName,
+      );
+      const [inserted] = await transaction
+        .insert(schema.orbitConnections)
+        .values({
+          organizationId: input.organizationId,
+          workspaceId: input.workspaceId,
+          providerApplicationId: input.providerApplicationId,
+          slug,
+          workspaceName: input.workspaceName,
+          baseUrl: input.baseUrl,
+          apiToken: input.apiToken,
+          apiTokenId: input.apiTokenId,
+          serviceAccountId: input.serviceAccountId,
+          scopes: input.scopes,
+          tokenExpiresAt: input.tokenExpiresAt,
+          chatWebhookId: input.chatWebhookId,
+          chatWebhookSecret: input.chatWebhookSecret,
+          chatSigningSecret: input.chatSigningSecret,
+          connectedByUserId: input.userId,
+        })
+        .returning();
+      if (inserted === undefined) throw new Error("Orbit connection insert returned no row");
+      return orbitConnection(inserted);
+    });
+  }
+
+  async findOrbit(workspaceId: string): Promise<OrbitConnectionRecord | undefined> {
+    const [row] = await this.database
+      .select()
+      .from(schema.orbitConnections)
+      .where(eq(schema.orbitConnections.workspaceId, workspaceId))
+      .limit(1);
+    return row === undefined ? undefined : orbitConnection(row);
+  }
+
+  async findOrbitForOrganization(
+    organizationId: string,
+    workspaceId: string,
+  ): Promise<OrbitConnectionRecord | undefined> {
+    const [row] = await this.database
+      .select()
+      .from(schema.orbitConnections)
+      .where(
+        and(
+          eq(schema.orbitConnections.organizationId, organizationId),
+          eq(schema.orbitConnections.workspaceId, workspaceId),
+        ),
+      )
+      .limit(1);
+    return row === undefined ? undefined : orbitConnection(row);
   }
 
   async removeDiscord(guildId: string): Promise<void> {
@@ -1183,6 +1297,7 @@ function initialConnectionAttemptPhase(provider: ConnectionProvider): Connection
   if (provider === "github") return "github_user_authorization";
   if (provider === "discord") return "discord_authorization";
   if (provider === "telegram") return "telegram_authorization";
+  if (provider === "orbit") return "orbit_authorization";
   return provider === "slack" ? "slack_authorization" : "linear_authorization";
 }
 
@@ -1280,6 +1395,26 @@ function linearConnection(
   };
 }
 
+function orbitConnection(row: typeof schema.orbitConnections.$inferSelect): OrbitConnectionRecord {
+  return {
+    id: row.id,
+    organizationId: row.organizationId,
+    slug: row.slug,
+    providerApplicationId: row.providerApplicationId,
+    workspaceId: row.workspaceId,
+    workspaceName: row.workspaceName,
+    baseUrl: row.baseUrl,
+    apiToken: row.apiToken,
+    apiTokenId: row.apiTokenId,
+    serviceAccountId: row.serviceAccountId,
+    scopes: row.scopes,
+    tokenExpiresAt: row.tokenExpiresAt,
+    chatWebhookId: row.chatWebhookId,
+    chatWebhookSecret: row.chatWebhookSecret,
+    chatSigningSecret: row.chatSigningSecret,
+  };
+}
+
 async function uniqueConnectionSlug(
   transaction: HubTransaction,
   organizationId: string,
@@ -1298,6 +1433,8 @@ async function uniqueConnectionSlug(
       select slug from linear_connections where organization_id = ${organizationId}
       union all
       select slug from telegram_connections where organization_id = ${organizationId}
+      union all
+      select slug from orbit_connections where organization_id = ${organizationId}
     ) slugs
     where slug = ${base} or slug like ${`${base}-%`}
     order by slug

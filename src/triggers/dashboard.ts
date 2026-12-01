@@ -89,6 +89,12 @@ export class TriggerDashboard {
           provider: "telegram" as const,
           label: chatTitle,
         })),
+        ...(connections.orbit ?? []).map(({ id, slug, workspaceName }) => ({
+          id,
+          slug,
+          provider: "orbit" as const,
+          label: workspaceName,
+        })),
       ],
     };
   }

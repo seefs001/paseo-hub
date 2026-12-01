@@ -4,6 +4,7 @@ import type { AuthServer } from "../auth/server.js";
 import type { Database, OrganizationConnectionUsage } from "../db/types.js";
 import { resolveRouteTenant } from "../projects/access.js";
 import { linearConnectionRequiresReauthorization } from "../providers/linear/client.js";
+import { orbitConnectionRequiresReauthorization } from "../providers/orbit/client.js";
 import { hasRequiredSlackScopes } from "../providers/slack/client.js";
 import { eventDefinition, eventProvider, isEditorEvent } from "../triggers/configuration/events.js";
 import { configuredTriggerEvents } from "../triggers/store.js";
@@ -14,10 +15,10 @@ const TRIGGERS_SHOWN = 8;
 
 export interface HomeSnapshot {
   organization: { id: string; name: string; slug: string };
-  /** Whether any provider app (GitHub, Slack, Discord, Linear, Telegram) is set up on this Hub. */
+  /** Whether any provider app (GitHub, Slack, Discord, Linear, Telegram, Orbit) is set up on this Hub. */
   appsConfigured: boolean;
   connections: readonly {
-    provider: "github" | "slack" | "discord" | "linear" | "telegram";
+    provider: "github" | "slack" | "discord" | "linear" | "telegram" | "orbit";
     slug: string;
     label: string;
     /**
@@ -171,6 +172,14 @@ function connectionViews(
       slug,
       label: chatTitle,
       status: "connected" as const,
+    })),
+    ...(connections.orbit ?? []).map((connection) => ({
+      provider: "orbit" as const,
+      slug: connection.slug,
+      label: connection.workspaceName,
+      status: orbitConnectionRequiresReauthorization(connection, now)
+        ? ("requiresReauthorization" as const)
+        : ("connected" as const),
     })),
   ];
 }

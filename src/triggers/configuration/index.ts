@@ -143,7 +143,8 @@ function automaticReplyType(event: string): string | undefined {
     provider === "discord" ||
     provider === "linear" ||
     provider === "github" ||
-    provider === "telegram"
+    provider === "telegram" ||
+    provider === "orbit"
     ? `${provider}.reply`
     : undefined;
 }

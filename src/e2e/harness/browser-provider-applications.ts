@@ -3,6 +3,7 @@ import type { Database } from "../../db/types.js";
 import { createDiscordRegistration } from "../../providers/discord/index.js";
 import { createGitHubRegistration } from "../../providers/github/index.js";
 import { createLinearRegistration } from "../../providers/linear/index.js";
+import { createOrbitRegistration } from "../../providers/orbit/index.js";
 import { createTelegramRegistration } from "../../providers/telegram/index.js";
 import { createSlackRegistration } from "../../providers/slack/index.js";
 import { createSlackSocketInstallationVerifier } from "../../providers/slack/installation.js";
@@ -135,6 +136,7 @@ export const FIXTURE_APP_IDENTITIES: Readonly<Record<Provider, ProviderApplicati
   slack: { provider: "slack", id: "browser-slack-app", name: "Paseo" },
   linear: { provider: "linear", id: "browser-linear-client", name: "Paseo" },
   telegram: { provider: "telegram", id: "browser-telegram-bot", name: "@paseo_bot" },
+  orbit: { provider: "orbit", id: "browser-orbit-app", name: "Orbit" },
 };
 
 /** The identity an environment-configured provider activates with at boot. */
@@ -300,6 +302,22 @@ export function browserRegistrationFactory(fixtures: BrowserProviderApplicationF
     }
     if (configuration.provider === "telegram") {
       return createTelegramRegistration({ ...shared, configuration });
+    }
+    if (configuration.provider === "orbit") {
+      return createOrbitRegistration({
+        ...shared,
+        configuration: {
+          baseUrl: configuration.baseUrl,
+          apiToken: configuration.apiToken,
+          webhookSecret: configuration.webhookSecret,
+          ...(configuration.chatWebhookUrl === undefined
+            ? {}
+            : { chatWebhookUrl: configuration.chatWebhookUrl }),
+          ...(configuration.chatSigningSecret === undefined
+            ? {}
+            : { chatSigningSecret: configuration.chatSigningSecret }),
+        },
+      });
     }
     return createSlackRegistration({
       ...shared,

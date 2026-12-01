@@ -655,6 +655,17 @@ function providerConfiguration(provider: Provider, id: string): ProviderApplicat
   if (provider === "linear") {
     return { provider, clientId: id, clientSecret: "secret", webhookSecret: "webhook" };
   }
+  if (provider === "telegram") {
+    return { provider, botToken: id };
+  }
+  if (provider === "orbit") {
+    return {
+      provider,
+      baseUrl: `https://${id}.orbit.test`,
+      apiToken: "orb_test",
+      webhookSecret: "whsec_dGVzdA==",
+    };
+  }
   return { provider, applicationId: id, clientSecret: "secret", botToken: "token" };
 }
 
@@ -668,6 +679,7 @@ function providerConfigurationId(configuration: ProviderApplicationConfiguration
   if (configuration.provider === "slack") return configuration.appId;
   if (configuration.provider === "linear") return configuration.clientId;
   if (configuration.provider === "telegram") return configuration.botToken;
+  if (configuration.provider === "orbit") return configuration.baseUrl;
   return configuration.applicationId;
 }
 

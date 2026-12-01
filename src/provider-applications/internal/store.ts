@@ -52,12 +52,21 @@ const telegramConfigurationSchema = z.object({
   provider: z.literal("telegram"),
   botToken: z.string().min(1),
 });
+const orbitConfigurationSchema = z.object({
+  provider: z.literal("orbit"),
+  baseUrl: z.string().min(1),
+  apiToken: z.string().min(1),
+  webhookSecret: z.string().min(1),
+  chatWebhookUrl: z.string().min(1).optional(),
+  chatSigningSecret: z.string().min(1).optional(),
+});
 const configurationSchema = z.discriminatedUnion("provider", [
   githubConfigurationSchema,
   slackConfigurationSchema,
   discordConfigurationSchema,
   linearConfigurationSchema,
   telegramConfigurationSchema,
+  orbitConfigurationSchema,
 ]);
 
 /** @package */
@@ -67,9 +76,19 @@ export function parseProviderApplicationConfiguration(
   const parsed = configurationSchema.parse(value);
   // An absent optional value stays absent rather than becoming present-and-undefined, which is
   // what the rest of the codebase means by optional.
-  if (parsed.provider !== "github") return parsed;
-  const { webhookSecret, ...rest } = parsed;
-  return webhookSecret === undefined ? rest : { ...rest, webhookSecret };
+  if (parsed.provider === "github") {
+    const { webhookSecret, ...rest } = parsed;
+    return webhookSecret === undefined ? rest : { ...rest, webhookSecret };
+  }
+  if (parsed.provider === "orbit") {
+    const { chatWebhookUrl, chatSigningSecret, ...rest } = parsed;
+    return {
+      ...rest,
+      ...(chatWebhookUrl === undefined ? {} : { chatWebhookUrl }),
+      ...(chatSigningSecret === undefined ? {} : { chatSigningSecret }),
+    };
+  }
+  return parsed;
 }
 const identitySchema = z.discriminatedUnion("provider", [
   z.object({
@@ -82,6 +101,7 @@ const identitySchema = z.discriminatedUnion("provider", [
   z.object({ provider: z.literal("discord"), id: z.string().min(1), name: z.string().min(1) }),
   z.object({ provider: z.literal("linear"), id: z.string().min(1), name: z.string().min(1) }),
   z.object({ provider: z.literal("telegram"), id: z.string().min(1), name: z.string().min(1) }),
+  z.object({ provider: z.literal("orbit"), id: z.string().min(1), name: z.string().min(1) }),
 ]);
 
 interface ProviderConfigurationRow extends QueryRow {
@@ -344,6 +364,7 @@ function connectionTable(provider: Provider): string {
   if (provider === "slack") return "slack_connections";
   if (provider === "linear") return "linear_connections";
   if (provider === "telegram") return "telegram_connections";
+  if (provider === "orbit") return "orbit_connections";
   return "discord_connections";
 }
 
@@ -371,7 +392,8 @@ function providerSchema(value: string): Provider {
     value === "slack" ||
     value === "discord" ||
     value === "linear" ||
-    value === "telegram"
+    value === "telegram" ||
+    value === "orbit"
   ) {
     return value;
   }

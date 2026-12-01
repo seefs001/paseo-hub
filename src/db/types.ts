@@ -20,6 +20,7 @@ export interface ProviderEventReceiptRecord {
     | "discord"
     | "linear"
     | "telegram"
+    | "orbit"
     | "manual"
     | "schedule"
     | "webhook";
@@ -277,6 +278,8 @@ export interface OrganizationConnectionUsage {
   linear: LinearConnectionRecord[];
   /** Absent means none. */
   telegram?: TelegramConnectionRecord[];
+  /** Absent means none. */
+  orbit?: OrbitConnectionRecord[];
 }
 
 export interface GitHubRepositoryRecord {
@@ -371,7 +374,7 @@ export interface PendingProjectTriggerMigration {
   revision: ProjectConfigurationRevisionRecord;
 }
 
-export type ConnectionProvider = "github" | "discord" | "slack" | "linear" | "telegram";
+export type ConnectionProvider = "github" | "discord" | "slack" | "linear" | "telegram" | "orbit";
 
 export type ConnectionAttemptPhase =
   | "github_setup"
@@ -380,7 +383,8 @@ export type ConnectionAttemptPhase =
   | "discord_authorization"
   | "slack_authorization"
   | "linear_authorization"
-  | "telegram_authorization";
+  | "telegram_authorization"
+  | "orbit_authorization";
 
 export interface ConnectionAccountAccess {
   sessionId: string;
@@ -478,6 +482,24 @@ export interface LinearConnectionRecord {
   refreshToken: string | null;
   accessTokenExpiresAt: Date | null;
   scopes: string[];
+}
+
+export interface OrbitConnectionRecord {
+  id: string;
+  organizationId: string;
+  slug: string;
+  providerApplicationId: string | null;
+  workspaceId: string;
+  workspaceName: string;
+  baseUrl: string;
+  apiToken: string;
+  apiTokenId: string;
+  serviceAccountId: string | null;
+  scopes: string[];
+  tokenExpiresAt: Date | null;
+  chatWebhookId: string | null;
+  chatWebhookSecret: string | null;
+  chatSigningSecret: string | null;
 }
 
 export interface StartConnectionAttemptInput {
@@ -586,7 +608,7 @@ export interface ConversationChoiceRecord {
   id: string;
   organizationId: string;
   projectId: string;
-  provider: "discord" | "telegram";
+  provider: "discord" | "telegram" | "orbit";
   connectionId: string;
   triggerName: string;
   conversationKey: string;
@@ -664,6 +686,23 @@ export type LinearConnectionRefreshOperation<T> = (
   updateTokens: (input: LinearConnectionTokenUpdate) => Promise<void>,
 ) => Promise<T>;
 
+export interface BindOrbitConnectionInput {
+  organizationId: string;
+  userId: string;
+  providerApplicationId: string;
+  workspaceId: string;
+  workspaceName: string;
+  baseUrl: string;
+  apiToken: string;
+  apiTokenId: string;
+  serviceAccountId: string | null;
+  scopes: string[];
+  tokenExpiresAt: Date | null;
+  chatWebhookId: string | null;
+  chatWebhookSecret: string | null;
+  chatSigningSecret: string | null;
+}
+
 export type DisconnectConnectionResult =
   | { provider: "github" }
   | { provider: "discord"; guildId: string | undefined }
@@ -677,6 +716,10 @@ export type DisconnectConnectionResult =
       provider: "linear";
       linearOrganizationId: string | undefined;
       accessToken: string | undefined;
+    }
+  | {
+      provider: "orbit";
+      workspaceId: string | undefined;
     };
 
 export type GitHubLifecycleIdentity = Omit<
@@ -755,6 +798,11 @@ export interface AcceptSlackEventInput extends ProviderEventEvidence {
 
 export interface AcceptLinearEventInput extends ProviderEventEvidence {
   linearOrganizationId: string;
+  projectId?: string;
+}
+
+export interface AcceptOrbitEventInput extends ProviderEventEvidence {
+  workspaceId: string;
   projectId?: string;
 }
 
@@ -1490,6 +1538,7 @@ export interface Database {
   acceptTelegramEvent(input: AcceptTelegramEventInput): Promise<ProviderEventAcceptance>;
   acceptSlackEvent(input: AcceptSlackEventInput): Promise<ProviderEventAcceptance>;
   acceptLinearEvent(input: AcceptLinearEventInput): Promise<ProviderEventAcceptance>;
+  acceptOrbitEvent(input: AcceptOrbitEventInput): Promise<ProviderEventAcceptance>;
   persistManualEvent(input: PersistManualEventInput): Promise<ManualEventPersistence>;
   synchronizeGitHubInstallation<T>(installationId: number, operation: () => Promise<T>): Promise<T>;
   pendingGitHubInstallationSyncs(
@@ -1835,6 +1884,12 @@ export interface Database {
     organizationId: string,
     linearOrganizationId: string,
   ): Promise<LinearConnectionRecord | undefined>;
+  bindOrbitConnection(input: BindOrbitConnectionInput): Promise<OrbitConnectionRecord>;
+  findOrbitConnection(workspaceId: string): Promise<OrbitConnectionRecord | undefined>;
+  findOrbitConnectionForOrganization(
+    organizationId: string,
+    workspaceId: string,
+  ): Promise<OrbitConnectionRecord | undefined>;
   findDiscordConnectionForOrganization(
     organizationId: string,
     guildId: string,

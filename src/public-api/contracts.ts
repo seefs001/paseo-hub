@@ -304,6 +304,7 @@ export const ConfigurationResourcesSchema = z
     slack: z.array(z.object({ slug: z.string(), teamName: z.string() }).strict()),
     linear: z.array(z.object({ slug: z.string(), organizationName: z.string() }).strict()),
     telegram: z.array(z.object({ slug: z.string(), chatTitle: z.string() }).strict()),
+    orbit: z.array(z.object({ slug: z.string(), workspaceName: z.string() }).strict()),
   })
   .strict()
   .openapi("ConfigurationResources");

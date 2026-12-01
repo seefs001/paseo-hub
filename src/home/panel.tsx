@@ -546,6 +546,8 @@ function runHint(triggers: HomeSnapshot["triggers"]): string {
       hints.add("Open or comment on an issue or pull request in a connected repository");
     } else if (provider === "linear") {
       hints.add("Update an issue in the connected Linear workspace");
+    } else if (provider === "orbit") {
+      hints.add("Update a task or mention the bot in your connected Orbit workspace");
     } else if (provider === "schedule") {
       hints.add("Runs on its schedule");
     } else if (provider === "webhook") {

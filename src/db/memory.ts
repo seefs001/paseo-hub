@@ -3,6 +3,7 @@ import type { AgentExecutionStatus, MachineStatus } from "./schema.js";
 import { parseCompiledHubConfig, type JsonValue } from "../config/compiler.js";
 import type { LaunchMachineIntent } from "../dispatcher/launch-machine-intent.js";
 import { linearConnectionRequiresReauthorization } from "../providers/linear/client.js";
+import { orbitConnectionRequiresReauthorization } from "../providers/orbit/client.js";
 import type {
   TriggerRunEventInput,
   TriggerRunEventRecord,
@@ -29,6 +30,7 @@ import type {
   BindDiscordConnectionInput,
   BindGitHubConnectionInput,
   BindLinearConnectionInput,
+  BindOrbitConnectionInput,
   BindSlackConnectionInput,
   CompleteLinearProviderApplicationInput,
   CompleteSlackProviderApplicationInput,
@@ -51,6 +53,7 @@ import type {
   TelegramMessageRecord,
   AcceptGitHubEventInput,
   AcceptLinearEventInput,
+  AcceptOrbitEventInput,
   AcceptSlackEventInput,
   DurableProviderEvent,
   GitHubInstallationSyncOwner,
@@ -72,6 +75,7 @@ import type {
   DiscordConnectionRecord,
   SlackConnectionRecord,
   LinearConnectionRecord,
+  OrbitConnectionRecord,
   GitHubRepositoryRecord,
   GitHubRepositorySnapshot,
   OrganizationConnectionUsage,
@@ -285,6 +289,7 @@ class MemoryDatabase implements Database {
   private readonly conversationChoices = new Map<string, ConversationChoiceRecord>();
   private readonly slackConnections = new Map<string, SlackConnectionRecord>();
   private readonly linearConnections = new Map<string, LinearConnectionRecord>();
+  private readonly orbitConnections = new Map<string, OrbitConnectionRecord>();
   private readonly organizationIds: Set<string>;
 
   constructor(private readonly options: MemoryDatabaseOptions = {}) {
@@ -1243,6 +1248,18 @@ class MemoryDatabase implements Database {
   async acceptLinearEvent(input: AcceptLinearEventInput): Promise<ProviderEventAcceptance> {
     const binding = await this.findLinearConnection(input.linearOrganizationId);
     const reason = linearDropReason(input, binding);
+    return this.acceptMemoryEvent(
+      input,
+      binding?.organizationId,
+      binding?.id,
+      input.projectId ?? null,
+      reason,
+    );
+  }
+
+  async acceptOrbitEvent(input: AcceptOrbitEventInput): Promise<ProviderEventAcceptance> {
+    const binding = await this.findOrbitConnection(input.workspaceId);
+    const reason = orbitDropReason(input, binding);
     return this.acceptMemoryEvent(
       input,
       binding?.organizationId,
@@ -3208,6 +3225,9 @@ class MemoryDatabase implements Database {
       telegram: Array.from(this.telegramConnections.values()).filter(
         (connection) => connection.organizationId === organizationId,
       ),
+      orbit: Array.from(this.orbitConnections.values()).filter(
+        (connection) => connection.organizationId === organizationId,
+      ),
     };
   }
 
@@ -3420,6 +3440,22 @@ class MemoryDatabase implements Database {
     return Promise.resolve(connection?.organizationId === organizationId ? connection : undefined);
   }
 
+  bindOrbitConnection(_input: BindOrbitConnectionInput): Promise<OrbitConnectionRecord> {
+    return connectionPersistenceUnavailable();
+  }
+
+  findOrbitConnection(workspaceId: string): Promise<OrbitConnectionRecord | undefined> {
+    return Promise.resolve(this.orbitConnections.get(workspaceId));
+  }
+
+  findOrbitConnectionForOrganization(
+    organizationId: string,
+    workspaceId: string,
+  ): Promise<OrbitConnectionRecord | undefined> {
+    const connection = this.orbitConnections.get(workspaceId);
+    return Promise.resolve(connection?.organizationId === organizationId ? connection : undefined);
+  }
+
   findDiscordConnectionForOrganization(
     organizationId: string,
     guildId: string,
@@ -3558,7 +3594,8 @@ class MemoryDatabase implements Database {
       | AcceptDiscordEventInput
       | AcceptTelegramEventInput
       | AcceptSlackEventInput
-      | AcceptLinearEventInput,
+      | AcceptLinearEventInput
+      | AcceptOrbitEventInput,
     organizationId: string | undefined,
     connectionId: string | undefined,
     resourceId: string | null,
@@ -3755,11 +3792,13 @@ function providerForInput(
     | AcceptDiscordEventInput
     | AcceptTelegramEventInput
     | AcceptSlackEventInput
-    | AcceptLinearEventInput,
-): "github" | "discord" | "slack" | "linear" | "telegram" {
+    | AcceptLinearEventInput
+    | AcceptOrbitEventInput,
+): "github" | "discord" | "slack" | "linear" | "telegram" | "orbit" {
   if ("installationId" in input) return "github";
   if ("guildId" in input) return "discord";
   if ("chatId" in input) return "telegram";
+  if ("workspaceId" in input) return "orbit";
   return "teamId" in input ? "slack" : "linear";
 }
 
@@ -3798,6 +3837,18 @@ function linearDropReason(
   if (input.dropReason !== undefined) return input.dropReason;
   if (binding === undefined) return "linear_unbound";
   if (linearConnectionRequiresReauthorization(binding, input.receivedAt)) {
+    return "configuration_unavailable";
+  }
+  return undefined;
+}
+
+function orbitDropReason(
+  input: AcceptOrbitEventInput,
+  binding: OrbitConnectionRecord | undefined,
+): string | undefined {
+  if (input.dropReason !== undefined) return input.dropReason;
+  if (binding === undefined) return "orbit_unbound";
+  if (orbitConnectionRequiresReauthorization(binding, input.receivedAt)) {
     return "configuration_unavailable";
   }
   return undefined;

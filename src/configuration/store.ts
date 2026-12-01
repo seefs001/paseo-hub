@@ -745,7 +745,8 @@ function providerForEvent(eventName: string): ConnectionProvider | undefined {
     provider === "slack" ||
     provider === "discord" ||
     provider === "linear" ||
-    provider === "telegram"
+    provider === "telegram" ||
+    provider === "orbit"
     ? provider
     : undefined;
 }
@@ -807,6 +808,13 @@ async function resolveResource(
     if (connections.length !== 1) return undefined;
     return { connectionId: connections[0]!.id, resourceId: resource };
   }
+  if (provider === "orbit") {
+    const connections = (
+      (await database.organizationConnectionUsage(organizationId)).orbit ?? []
+    ).filter(({ id }) => allowedConnectionIds.has(id));
+    if (connections.length !== 1) return undefined;
+    return { connectionId: connections[0]!.id, resourceId: resource };
+  }
   const connection = (await database.organizationConnectionUsage(organizationId)).discord.find(
     ({ id, slug, guildId }) =>
       (guildId === resource || slug === resource) && allowedConnectionIds.has(id),
@@ -830,12 +838,14 @@ function providerLabel(provider: ConnectionProvider): string {
   if (provider === "github") return "GitHub";
   if (provider === "slack") return "Slack";
   if (provider === "telegram") return "Telegram";
+  if (provider === "orbit") return "Orbit";
   return provider === "discord" ? "Discord" : "Linear";
 }
 
 function resourceLabel(provider: ConnectionProvider): string {
   if (provider === "github") return "GitHub repository";
   if (provider === "linear") return "Linear project";
+  if (provider === "orbit") return "Orbit project";
   return `${providerLabel(provider)} connection`;
 }
 
@@ -851,6 +861,7 @@ function formatConnectionCandidates(
     guildName?: string;
     teamName?: string;
     linearOrganizationName?: string;
+    workspaceName?: string;
   }[],
 ): string {
   return formatCandidates(
@@ -861,6 +872,8 @@ function formatConnectionCandidates(
         return `${connection.slug} "${connection.teamName}"`;
       if (provider === "linear" && connection.linearOrganizationName !== undefined)
         return `${connection.slug} "${connection.linearOrganizationName}"`;
+      if (provider === "orbit" && connection.workspaceName !== undefined)
+        return `${connection.slug} "${connection.workspaceName}"`;
       return connection.slug;
     }),
   );
@@ -876,6 +889,7 @@ async function formatResourceCandidates(
     guildName?: string;
     teamName?: string;
     linearOrganizationName?: string;
+    workspaceName?: string;
   }[],
 ): Promise<string> {
   if (provider !== "github") return formatConnectionCandidates(provider, connections);

@@ -12,55 +12,78 @@ import {
 import { sensitiveConfigurationValues } from "./internal/configuration-secrets.js";
 import { providerApplicationSaveFailure, providerHost, providerName } from "./save-failure.js";
 
-const providerSchema = z.enum(["github", "slack", "discord", "linear", "telegram"]);
+const providerSchema = z.enum(["github", "slack", "discord", "linear", "telegram", "orbit"]);
 const surfaceSchema = z.enum(["appSetup", "apps"]).optional();
 const expectedVersionSchema = z.number().int().positive().optional();
-const configurationSchema = z.discriminatedUnion("provider", [
-  z.object({
-    provider: z.literal("github"),
-    appId: z.string().trim().min(1),
-    appSlug: z.string().trim().min(1),
-    clientId: z.string().trim().min(1),
-    clientSecret: z.string().min(1),
-    privateKey: z.string().min(1),
-    // Optional: event triggers need a public HTTPS address, repository access does not.
-    webhookSecret: z.string().min(1).optional(),
-    expectedVersion: expectedVersionSchema,
-    surface: surfaceSchema,
-  }),
-  z.object({
-    provider: z.literal("slack"),
-    transport: z.literal("webhook"),
-    appId: z.string().trim().min(1),
-    clientId: z.string().trim().min(1),
-    clientSecret: z.string().min(1),
-    signingSecret: z.string().min(1),
-    expectedVersion: expectedVersionSchema,
-    surface: surfaceSchema,
-  }),
-  z.object({
-    provider: z.literal("discord"),
-    applicationId: z.string().trim().min(1),
-    clientSecret: z.string().min(1),
-    botToken: z.string().min(1),
-    expectedVersion: expectedVersionSchema,
-    surface: surfaceSchema,
-  }),
-  z.object({
-    provider: z.literal("linear"),
-    clientId: z.string().trim().min(1),
-    clientSecret: z.string().min(1),
-    webhookSecret: z.string().min(1),
-    expectedVersion: expectedVersionSchema,
-    surface: surfaceSchema,
-  }),
-  z.object({
-    provider: z.literal("telegram"),
-    botToken: z.string().trim().min(1),
-    expectedVersion: expectedVersionSchema,
-    surface: surfaceSchema,
-  }),
-]);
+const configurationSchema = z
+  .discriminatedUnion("provider", [
+    z.object({
+      provider: z.literal("github"),
+      appId: z.string().trim().min(1),
+      appSlug: z.string().trim().min(1),
+      clientId: z.string().trim().min(1),
+      clientSecret: z.string().min(1),
+      privateKey: z.string().min(1),
+      // Optional: event triggers need a public HTTPS address, repository access does not.
+      webhookSecret: z.string().min(1).optional(),
+      expectedVersion: expectedVersionSchema,
+      surface: surfaceSchema,
+    }),
+    z.object({
+      provider: z.literal("slack"),
+      transport: z.literal("webhook"),
+      appId: z.string().trim().min(1),
+      clientId: z.string().trim().min(1),
+      clientSecret: z.string().min(1),
+      signingSecret: z.string().min(1),
+      expectedVersion: expectedVersionSchema,
+      surface: surfaceSchema,
+    }),
+    z.object({
+      provider: z.literal("discord"),
+      applicationId: z.string().trim().min(1),
+      clientSecret: z.string().min(1),
+      botToken: z.string().min(1),
+      expectedVersion: expectedVersionSchema,
+      surface: surfaceSchema,
+    }),
+    z.object({
+      provider: z.literal("linear"),
+      clientId: z.string().trim().min(1),
+      clientSecret: z.string().min(1),
+      webhookSecret: z.string().min(1),
+      expectedVersion: expectedVersionSchema,
+      surface: surfaceSchema,
+    }),
+    z.object({
+      provider: z.literal("telegram"),
+      botToken: z.string().trim().min(1),
+      expectedVersion: expectedVersionSchema,
+      surface: surfaceSchema,
+    }),
+    z.object({
+      provider: z.literal("orbit"),
+      baseUrl: z.string().trim().min(1),
+      apiToken: z.string().trim().min(1),
+      webhookSecret: z.string().trim().min(1),
+      chatWebhookUrl: z.string().trim().min(1).optional(),
+      chatSigningSecret: z.string().trim().min(1).optional(),
+      expectedVersion: expectedVersionSchema,
+      surface: surfaceSchema,
+    }),
+  ])
+  .superRefine((data, context) => {
+    if (data.provider !== "orbit") return;
+    const hasChatUrl = data.chatWebhookUrl !== undefined;
+    const hasChatSecret = data.chatSigningSecret !== undefined;
+    if (hasChatUrl !== hasChatSecret) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [hasChatUrl ? "chatSigningSecret" : "chatWebhookUrl"],
+        message: "Chat webhook URL and chat signing secret must be provided together.",
+      });
+    }
+  });
 const connectionSchema = z.object({
   provider: providerSchema,
   organizationId: z.string().min(1),
@@ -219,6 +242,19 @@ function normalizedConfiguration(
   }
   if (data.provider === "telegram") {
     return { provider: data.provider, botToken: data.botToken, ...version };
+  }
+  if (data.provider === "orbit") {
+    return {
+      provider: data.provider,
+      baseUrl: data.baseUrl,
+      apiToken: data.apiToken,
+      webhookSecret: data.webhookSecret,
+      ...(data.chatWebhookUrl === undefined ? {} : { chatWebhookUrl: data.chatWebhookUrl }),
+      ...(data.chatSigningSecret === undefined
+        ? {}
+        : { chatSigningSecret: data.chatSigningSecret }),
+      ...version,
+    };
   }
   if (data.provider === "linear") {
     return {
