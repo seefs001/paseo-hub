@@ -3,6 +3,7 @@ import { activityHref } from "../activity/query-contract.js";
 import type { BrowserOrganizationAccess } from "../auth/browser-organization-access.js";
 import { ProductRequestError } from "../auth/organization-access.js";
 import type { Database } from "../db/types.js";
+import { renderSessionUrl } from "../hub/protocol.js";
 import { executionLinkPath, parseExecutionLinkId } from "./link.js";
 
 const privacyHeaders = {
@@ -15,6 +16,7 @@ const installUrl = "https://paseo.sh/download";
 export function createExecutionLauncher(
   database: Database | null,
   auth: Pick<BrowserOrganizationAccess, "resolveAccount"> | undefined,
+  sessionUrlTemplateForDaemon?: (daemonId: string) => string | undefined,
 ) {
   return async (request: Request, id: string): Promise<Response> => {
     const executionId = parseExecutionLinkId(id);
@@ -63,20 +65,49 @@ export function createExecutionLauncher(
       execution.daemonId,
     );
     if (!daemon?.serverId.trim()) return notFound();
-    const deepLink = buildAgentDeepLink({
+    return renderSessionDocument({
+      path,
       serverId: daemon.serverId,
+      daemonId: execution.daemonId,
       agentId: execution.daemonAgentId,
+      sessionUrlTemplateForDaemon,
     });
+  };
+}
+
+function renderSessionDocument(input: {
+  path: string;
+  serverId: string;
+  daemonId: string;
+  agentId: string;
+  sessionUrlTemplateForDaemon: ((daemonId: string) => string | undefined) | undefined;
+}): Response {
+  const template = input.sessionUrlTemplateForDaemon?.(input.daemonId);
+  const customSessionUrl =
+    template === undefined ? undefined : renderSessionUrl(template, input.agentId);
+  if (customSessionUrl !== undefined) {
     return document(
-      "Open in Paseo",
-      `<p>Open this agent session in the Paseo app.</p>
-      <p><a class="primary" href="${escapeHtml(deepLink)}">Open in Paseo</a></p>
+      "Open session",
+      `<p>Open this agent session in its daemon web interface.</p>
+      <p><a class="primary" href="${escapeHtml(customSessionUrl)}">Open session</a></p>
       <nav aria-label="Other options">
-        <a href="${path}?view=run">View run in Hub</a>
-        <a href="${installUrl}">Install Paseo</a>
+        <a href="${input.path}?view=run">View run in Hub</a>
       </nav>`,
     );
-  };
+  }
+  const deepLink = buildAgentDeepLink({
+    serverId: input.serverId,
+    agentId: input.agentId,
+  });
+  return document(
+    "Open in Paseo",
+    `<p>Open this agent session in the Paseo app.</p>
+      <p><a class="primary" href="${escapeHtml(deepLink)}">Open in Paseo</a></p>
+      <nav aria-label="Other options">
+        <a href="${input.path}?view=run">View run in Hub</a>
+        <a href="${installUrl}">Install Paseo</a>
+      </nav>`,
+  );
 }
 
 function notFound(): Response {

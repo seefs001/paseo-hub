@@ -19,18 +19,30 @@ import { ProviderSection, ProviderSectionLoading } from "./provider-section.js";
 import type { Provider, ProviderApplicationOverview, ProviderApplicationSurface } from "./index.js";
 
 const OVERVIEW_KEY = ["provider-applications"] as const;
+const WAITING_POLL_MS = 3_000;
 
 /**
- * One cached overview for the whole surface. The journey frame reads it to decide whether the
- * way out reads as finishing, and the sections read it for their own state; sharing the query
- * key means both see exactly the same answer.
+ * One cached overview for the whole surface. The journey frame reads only the connected count via
+ * `select`, while the sections read the full overview; polling runs only while waiting on a
+ * provider setup or connection.
  */
-function useProviderApplicationsOverview() {
+function useProviderApplicationsOverview(polling: boolean) {
   const load = useServerFn(providerApplicationsOverview);
   return useSnapshotQuery({
     queryKey: OVERVIEW_KEY,
     queryFn: () => load(),
-    refetchInterval: 1_000,
+    refetchInterval: polling ? WAITING_POLL_MS : false,
+  });
+}
+
+function useConnectedProviderCount() {
+  const load = useServerFn(providerApplicationsOverview);
+  return useSnapshotQuery({
+    queryKey: OVERVIEW_KEY,
+    queryFn: () => load(),
+    select: connectedProviderCount,
+    refetchInterval: (data) =>
+      data !== undefined && connectedProviderCount(data) === 0 ? WAITING_POLL_MS : false,
   });
 }
 
@@ -54,7 +66,8 @@ function ProviderApplications({
   const [open, setOpen] = useState<Partial<Record<Provider, boolean>>>(() =>
     returned === undefined ? {} : { [returned.provider]: true },
   );
-  const query = useProviderApplicationsOverview();
+  const anyOpen = Object.values(open).some(Boolean);
+  const query = useProviderApplicationsOverview(anyOpen);
   const section = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (returned !== undefined) section.current?.scrollIntoView({ block: "start" });
@@ -125,8 +138,8 @@ export function AppSetupEntry({
   onLeft: () => void;
 }) {
   const queryClient = useQueryClient();
-  const overview = useProviderApplicationsOverview();
-  const connected = overview.status === "success" ? connectedProviderCount(overview.data) : 0;
+  const connectedQuery = useConnectedProviderCount();
+  const connected = connectedQuery.status === "success" ? connectedQuery.data : 0;
   const finish = useMutation({
     mutationFn: useServerFn(completeAppSetup) as (
       input: Parameters<typeof completeAppSetup>[0],

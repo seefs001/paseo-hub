@@ -296,6 +296,7 @@ describe("generated public OpenAPI", () => {
       "/api/v1/configuration-resources",
       "/api/v1/configurations/install",
       "/api/v1/configurations/validate",
+      "/api/v1/credential",
       "/api/v1/daemons/enrollment-tokens",
       "/api/v1/manual-runs",
       "/api/v1/projects",
@@ -305,6 +306,7 @@ describe("generated public OpenAPI", () => {
       "/api/v1/triggers/install",
       "/api/v1/triggers/validate",
       "/api/v1/triggers/webhook-secret",
+      "/api/v1/triggers/{triggerRef}",
     ]);
     const expectations = {
       "/api/v1/configurations/install": [

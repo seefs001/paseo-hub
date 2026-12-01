@@ -81,7 +81,8 @@ export function DaemonHandoffEntry({
   const snapshot = useSnapshotQuery({
     queryKey: daemonsQueryKey(accountId, organizationId),
     queryFn: () => load({ data: { organizationSlug } }),
-    refetchInterval: POLL_INTERVAL_MS,
+    refetchInterval: (list) =>
+      list !== undefined && connectedDaemon(list.daemons) !== undefined ? false : POLL_INTERVAL_MS,
   });
   const retry = snapshot.refetch;
   const navigate = useNavigate();

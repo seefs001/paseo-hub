@@ -22,6 +22,7 @@ import {
   HubDaemonServerInfoEnvelopeSchema,
   HubAgentFileReadRequestSchema,
   HubAgentFileReadResponseSchema,
+  normalizeSessionUrlTemplate,
 } from "../hub/protocol.js";
 import type { DaemonConnection, DaemonConnections, DaemonProject } from "./protocol.js";
 import type { HubAgentFile, HubProviderSnapshot } from "../hub/protocol.js";
@@ -107,8 +108,11 @@ interface ActiveSocket {
   presenceReady: Promise<void>;
   providerSnapshotSupported: boolean;
   agentFileReadSupported: boolean;
+  sessionUrlTemplate: string | undefined;
   sessionProtocol: DaemonSessionProtocol;
 }
+
+const MAX_REMEMBERED_SESSION_TEMPLATES = 1_000;
 
 export type DaemonSessionProtocol = "legacy" | "session-v1";
 
@@ -122,6 +126,7 @@ type DaemonRevokedHandler = (daemon: DaemonRecord) => void | Promise<void>;
 export class ActiveDaemonRegistry implements DaemonConnections {
   private readonly active = new Map<string, ActiveSocket>();
   private readonly pendingByDaemon = new Map<string, Map<string, PendingRequest>>();
+  private readonly lastSessionUrlTemplate = new Map<string, string>();
   private readonly connectedHandlers = new Set<DaemonConnectedHandler>();
   private readonly revokedHandlers = new Set<DaemonRevokedHandler>();
   private readonly presenceWrites = new Set<Promise<void>>();
@@ -155,6 +160,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
       presenceReady: Promise.resolve(),
       providerSnapshotSupported: false,
       agentFileReadSupported: false,
+      sessionUrlTemplate: undefined,
       sessionProtocol,
     };
     this.active.set(daemon.id, active);
@@ -275,7 +281,14 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     if (active) active.daemon = daemon;
   }
 
+  sessionUrlTemplate(daemonId: string): string | undefined {
+    const active = this.active.get(daemonId);
+    if (active?.sessionUrlTemplate !== undefined) return active.sessionUrlTemplate;
+    return this.lastSessionUrlTemplate.get(daemonId);
+  }
+
   async revoke(daemon: DaemonRecord): Promise<void> {
+    this.lastSessionUrlTemplate.delete(daemon.id);
     try {
       await Promise.all(Array.from(this.revokedHandlers, async (handler) => handler(daemon)));
     } finally {
@@ -301,6 +314,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
       }
       this.pendingByDaemon.delete(daemonId);
     }
+    this.lastSessionUrlTemplate.clear();
   }
 
   private getProviderSnapshot(
@@ -441,6 +455,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
         serverInfo.data.message.payload.permissions,
         serverInfo.data.message.payload.features?.providersSnapshot === true,
         serverInfo.data.message.payload.features?.hubAgentFileRead === true,
+        normalizeSessionUrlTemplate(serverInfo.data.message.payload.features?.sessionUrlTemplate),
       );
       return;
     }
@@ -466,6 +481,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     permissions: readonly string[],
     providerSnapshotSupported = false,
     agentFileReadSupported = false,
+    sessionUrlTemplate?: string,
   ): void {
     if (!samePermissions(permissions, active.daemon.permissions)) {
       active.socket.close(4403, "daemon session permissions do not match enrollment");
@@ -473,6 +489,19 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     }
     active.providerSnapshotSupported = providerSnapshotSupported;
     active.agentFileReadSupported = agentFileReadSupported;
+    active.sessionUrlTemplate = sessionUrlTemplate;
+    if (sessionUrlTemplate === undefined) {
+      this.lastSessionUrlTemplate.delete(active.daemon.id);
+    } else {
+      if (
+        !this.lastSessionUrlTemplate.has(active.daemon.id) &&
+        this.lastSessionUrlTemplate.size >= MAX_REMEMBERED_SESSION_TEMPLATES
+      ) {
+        const oldest = this.lastSessionUrlTemplate.keys().next().value;
+        if (oldest !== undefined) this.lastSessionUrlTemplate.delete(oldest);
+      }
+      this.lastSessionUrlTemplate.set(active.daemon.id, sessionUrlTemplate);
+    }
     this.markReady(active);
   }
 
@@ -573,16 +602,19 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     active: ActiveSocket,
     response: z.infer<typeof HubAgentFileReadResponseSchema>,
   ): void {
-    const requests = this.pendingFor(active.daemon.id);
-    const pending = requests.get(response.payload.requestId);
+    const requests = this.pendingByDaemon.get(active.daemon.id);
+    const pending = requests?.get(response.payload.requestId);
     if (
+      !requests ||
       !pending ||
       pending.kind !== "agent-file-read" ||
       pending.generation !== active.generation
     ) {
       return;
     }
+    clearTimeout(pending.timer);
     requests.delete(response.payload.requestId);
+    this.cleanupPendingBucket(active.daemon.id, requests);
     if (response.payload.file === null) {
       pending.reject(new Error(response.payload.error ?? "daemon could not read the file"));
       return;
@@ -609,11 +641,12 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     active: ActiveSocket,
     payload: { requestId: string; error: string; code?: string | undefined },
   ): void {
-    const requests = this.pendingFor(active.daemon.id);
-    const pending = requests.get(payload.requestId);
-    if (pending?.generation !== active.generation) return;
+    const requests = this.pendingByDaemon.get(active.daemon.id);
+    const pending = requests?.get(payload.requestId);
+    if (!requests || pending?.generation !== active.generation) return;
     clearTimeout(pending.timer);
     requests.delete(payload.requestId);
+    this.cleanupPendingBucket(active.daemon.id, requests);
     if (
       pending.kind === "project-list" &&
       payload.code !== undefined &&
@@ -640,6 +673,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
       const current = requests.get(requestId);
       if (current?.generation !== request.generation) return;
       requests.delete(requestId);
+      this.cleanupPendingBucket(daemonId, requests);
       current.reject(new Error("daemon_request_timeout"));
     }, timeoutMs);
     timer.unref?.();
@@ -651,13 +685,19 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     requestId: string,
     kind: K,
   ): Extract<PendingRequest, { kind: K }> | undefined {
-    const requests = this.pendingFor(active.daemon.id);
-    const pending = requests.get(requestId);
-    if (!pending || pending.kind !== kind || pending.generation !== active.generation) {
+    const requests = this.pendingByDaemon.get(active.daemon.id);
+    const pending = requests?.get(requestId);
+    if (
+      !requests ||
+      !pending ||
+      pending.kind !== kind ||
+      pending.generation !== active.generation
+    ) {
       return undefined;
     }
     clearTimeout(pending.timer);
     requests.delete(requestId);
+    this.cleanupPendingBucket(active.daemon.id, requests);
     // oxlint-disable-next-line typescript-eslint/no-unsafe-type-assertion -- narrowed by pending.kind === kind
     return pending as Extract<PendingRequest, { kind: K }>;
   }
@@ -670,14 +710,22 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     return pending;
   }
 
+  private cleanupPendingBucket(daemonId: string, requests: Map<string, PendingRequest>): void {
+    if (requests.size === 0 && this.pendingByDaemon.get(daemonId) === requests) {
+      this.pendingByDaemon.delete(daemonId);
+    }
+  }
+
   private rejectGeneration(daemonId: string, generation: number): void {
-    const pending = this.pendingFor(daemonId);
+    const pending = this.pendingByDaemon.get(daemonId);
+    if (!pending) return;
     for (const [requestId, request] of pending) {
       if (request.generation !== generation) continue;
       clearTimeout(request.timer);
       pending.delete(requestId);
       request.reject(new Error("daemon disconnected"));
     }
+    this.cleanupPendingBucket(daemonId, pending);
   }
 }
 

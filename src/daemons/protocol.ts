@@ -101,6 +101,8 @@ export interface DaemonConnections {
   connection(daemonId: string): DaemonConnection | undefined;
   /** The daemons `connection` answers for: connected, ready, and allowed to execute. */
   dispatchableDaemonIds(): readonly string[];
+  /** Optional daemon-advertised web session URL template containing `{agentId}`. */
+  sessionUrlTemplate?(daemonId: string): string | undefined;
 }
 
 /** A durable daemon request may have succeeded before its acknowledgement was lost. */

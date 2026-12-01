@@ -119,9 +119,17 @@ export class OrganizationApiKeys {
     });
   }
 
-  async authorize(
+  authorize(request: Request, requiredScope: ApiKeyScope): Promise<OperationAuthorizationResult> {
+    return this.authenticateWithOptionalScope(request, requiredScope);
+  }
+
+  authenticate(request: Request): Promise<OperationAuthorizationResult> {
+    return this.authenticateWithOptionalScope(request, null);
+  }
+
+  private async authenticateWithOptionalScope(
     request: Request,
-    requiredScope: ApiKeyScope,
+    requiredScope: ApiKeyScope | null,
   ): Promise<OperationAuthorizationResult> {
     const token = bearerToken(request.headers.get("authorization"));
     const parsed = token === undefined ? undefined : parseApiKey(token);
@@ -138,7 +146,7 @@ export class OrganizationApiKeys {
     if (row === undefined || row.revoked_at !== null) return { status: "unauthorized" };
     if (!constantTimeSecretMatch(parsed.token, row.verifier)) return { status: "unauthorized" };
     const scopes = apiKeyScopesSchema.parse(row.scopes);
-    if (!scopes.includes(requiredScope)) return { status: "forbidden" };
+    if (requiredScope !== null && !scopes.includes(requiredScope)) return { status: "forbidden" };
     const used = await this.pool.query(
       `update organization_api_keys
       set last_used_at = greatest(coalesce(last_used_at, to_timestamp(0)), now())

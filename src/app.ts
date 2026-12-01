@@ -1,4 +1,5 @@
 import { createExecutionLauncher } from "./agent-executions/launcher.js";
+import { diffTriggerYaml } from "./public-api/trigger-diff.js";
 import { createWebhookProvider, handleWebhookDelivery } from "./triggers/webhook/index.js";
 import { createScheduleSource, createScheduleProvider } from "./triggers/schedule/index.js";
 import { createExecutionCapabilityServer } from "./execution-capabilities/server.js";
@@ -347,6 +348,7 @@ export function createHubApplication(options: HubRuntimeOptions): HubApplication
     handleExecutionLauncher: createExecutionLauncher(
       options.database,
       options.browserOrganizationAccess,
+      (daemonId) => daemonConnections.sessionUrlTemplate?.(daemonId),
     ),
     handleAttachmentDownload: (request, executionId, attachmentId) =>
       attachments === undefined
@@ -404,24 +406,65 @@ function createAppPublicOperations(
           rotateWebhookSecret: (triggerId) => database.webhooks.rotate(organizationId, triggerId),
           async list() {
             return Promise.all(
-              (await store.list()).map(async (trigger) => ({
-                id: trigger.id,
-                name: trigger.name,
-                enabled: trigger.enabled,
-                format: trigger.format,
-                yaml: (await store.activeRevision(trigger)).yaml,
-              })),
+              (await store.list()).map(async (trigger) => {
+                const revision = await store.activeRevision(trigger);
+                return {
+                  id: trigger.id,
+                  name: trigger.name,
+                  enabled: trigger.enabled,
+                  format: trigger.format,
+                  revisionId: revision.id,
+                  version: revision.version,
+                  yaml: revision.yaml,
+                };
+              }),
             );
+          },
+          async get(triggerRef) {
+            const trigger = (await store.list()).find(
+              (candidate) => candidate.id === triggerRef || candidate.name === triggerRef,
+            );
+            if (trigger === undefined) return undefined;
+            const revision = await store.activeRevision(trigger);
+            return {
+              id: trigger.id,
+              name: trigger.name,
+              enabled: trigger.enabled,
+              format: trigger.format,
+              revisionId: revision.id,
+              version: revision.version,
+              yaml: revision.yaml,
+            };
           },
           async validate(yaml) {
             const prepared = await store.validate(yaml);
-            return { name: prepared.compiled.authored.name };
+            const existing = (await store.list()).find(
+              ({ name }) => name === prepared.compiled.authored.name,
+            );
+            const existingRevision =
+              existing === undefined ? undefined : await store.activeRevision(existing);
+            return {
+              name: prepared.compiled.authored.name,
+              currentRevisionId: existingRevision?.id ?? null,
+              changes: diffTriggerYaml(existingRevision?.yaml, yaml),
+            };
           },
           async install(input) {
             const prepared = await store.validate(input.yaml);
             const existing = (await store.list()).find(
               ({ name }) => name === prepared.compiled.authored.name,
             );
+            if (input.expectedRevisionId !== undefined) {
+              const currentRevision =
+                existing === undefined ? undefined : await store.activeRevision(existing);
+              if (currentRevision?.id !== input.expectedRevisionId) {
+                return {
+                  status: "revision_mismatch" as const,
+                  currentRevisionId: currentRevision?.id ?? null,
+                  currentVersion: currentRevision?.version ?? null,
+                };
+              }
+            }
             const { trigger } = await store.save({
               ...(existing === undefined ? {} : { triggerId: existing.id }),
               yaml: input.yaml,

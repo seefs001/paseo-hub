@@ -48,7 +48,11 @@ export type ActivityStepView = Omit<
 export type ActivityRunDetailView = Omit<
   Wire<ActivityRunDetail, "receivedAt" | "createdAt" | "completedAt">,
   "rejection" | "steps"
-> & { steps: ActivityStepView[] };
+> & {
+  steps: ActivityStepView[];
+  waitingForAttention?: boolean;
+  attentionDetail?: string | null;
+};
 
 export type UnmatchedEventDetailView = Wire<UnmatchedEventDetail, "receivedAt">;
 
@@ -90,7 +94,12 @@ export class ActivityDashboard {
     const organization = await this.organization(request, organizationSlug);
     if (target.kind === "run") {
       const run = await this.database.activity.findRun(organization.id, target.id, this.now());
-      return run === undefined ? { kind: "missing" } : { kind: "run", run: runDetailView(run) };
+      if (run === undefined) return { kind: "missing" };
+      const attention =
+        run.status === "running"
+          ? attentionState(await this.database.listTriggerRunEvents(run.id))
+          : { waiting: false, detail: null };
+      return { kind: "run", run: runDetailView(run, attention) };
     }
     const event = await this.database.activity.findUnmatched(organization.id, target.id);
     return event === undefined
@@ -126,7 +135,10 @@ export class ActivityDashboard {
   }
 }
 
-function runDetailView(run: ActivityRunDetail): ActivityRunDetailView {
+function runDetailView(
+  run: ActivityRunDetail,
+  attention: { waiting: boolean; detail: string | null },
+): ActivityRunDetailView {
   const { rejection, steps, ...rest } = run;
   return {
     ...rest,
@@ -138,7 +150,33 @@ function runDetailView(run: ActivityRunDetail): ActivityRunDetailView {
     createdAt: run.createdAt.toISOString(),
     completedAt: run.completedAt?.toISOString() ?? null,
     steps: steps.map(stepView),
+    ...(attention.waiting ? { waitingForAttention: true, attentionDetail: attention.detail } : {}),
   };
+}
+
+function attentionState(
+  events: readonly { kind: string; data: Readonly<Record<string, unknown>> }[],
+): { waiting: boolean; detail: string | null } {
+  let waiting = false;
+  let detail: string | null = null;
+  for (const event of events) {
+    if (event.kind === "attention_requested") {
+      waiting = true;
+      detail = attentionSummary(event.data);
+    } else if (event.kind === "attention_resolved") {
+      waiting = false;
+      detail = null;
+    }
+  }
+  return { waiting, detail };
+}
+
+function attentionSummary(data: Readonly<Record<string, unknown>>): string | null {
+  for (const key of ["title", "toolName", "reason"]) {
+    const value = data[key];
+    if (typeof value === "string" && value.trim().length > 0) return value;
+  }
+  return null;
 }
 
 function receivedOnWire<Row extends { receivedAt: Date }>(row: Row): Wire<Row, "receivedAt"> {

@@ -8,7 +8,7 @@ import { CodeBlock, CopyPageLink } from "../components/app/copy-field.js";
 import { DetailSheet } from "../components/app/detail-sheet.js";
 import { Disclosure } from "../components/app/disclosure.js";
 import { EmptyState } from "../components/app/empty-state.js";
-import { FailureAlert, NoticeAlert } from "../components/app/failure-alert.js";
+import { FailureAlert, NoticeAlert, WarningAlert } from "../components/app/failure-alert.js";
 import { RecordList, RecordRow } from "../components/app/record-list.js";
 import { formatAbsolute } from "../components/app/relative-time.js";
 import { Section } from "../components/app/section.js";
@@ -238,6 +238,13 @@ function RunBody({ run }: { run: ActivityRunDetailView }) {
           />
         </Section>
       )}
+      {run.waitingForAttention === true ? (
+        <Section>
+          <WarningAlert title="Waiting for approval">
+            {run.attentionDetail ?? "The agent requested approval before continuing."}
+          </WarningAlert>
+        </Section>
+      ) : null}
       {visibility === undefined ? null : (
         <Section>
           <NoticeAlert tone="neutral" title="Agent visibility settings">

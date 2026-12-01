@@ -169,6 +169,7 @@ function authoredStep(
     tools: authored.run.tools,
     ...(authored.run.output === undefined ? {} : { output: authored.run.output }),
     ...(allowOutputs.length === 0 ? {} : { allow_outputs: allowOutputs }),
+    ...(authored.run.on_attention === undefined ? {} : { on_attention: authored.run.on_attention }),
     auto_archive: authored.run.auto_archive,
     background: authored.run.background,
   };

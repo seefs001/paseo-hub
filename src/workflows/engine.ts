@@ -1075,6 +1075,7 @@ function buildStepIntent(
         .join("\n"),
       agent,
       allowOutputs: step.allowOutputs,
+      ...(step.onAttention === undefined ? {} : { onAttention: step.onAttention }),
       timeoutMs: step.maxRuntimeMs,
       idleTimeoutMs: step.idleTimeoutMs,
       ...(step.startupTimeoutMs === undefined ? {} : { startupTimeoutMs: step.startupTimeoutMs }),

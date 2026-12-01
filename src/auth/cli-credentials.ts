@@ -20,9 +20,17 @@ interface CliCredentialRow extends QueryRow {
 export class OrganizationCliCredentials {
   constructor(private readonly pool: DatabaseRuntime) {}
 
-  async authorize(
+  authorize(request: Request, requiredScope: ApiKeyScope): Promise<OperationAuthorizationResult> {
+    return this.authenticateWithOptionalScope(request, requiredScope);
+  }
+
+  authenticate(request: Request): Promise<OperationAuthorizationResult> {
+    return this.authenticateWithOptionalScope(request, null);
+  }
+
+  private async authenticateWithOptionalScope(
     request: Request,
-    requiredScope: ApiKeyScope,
+    requiredScope: ApiKeyScope | null,
   ): Promise<OperationAuthorizationResult> {
     const token = bearerToken(request.headers.get("authorization"));
     const parsed = token === undefined ? undefined : parseCliCredential(token);
@@ -40,7 +48,9 @@ export class OrganizationCliCredentials {
     ) {
       return { status: "unauthorized" };
     }
-    if (!API_KEY_SCOPES.includes(requiredScope)) return { status: "forbidden" };
+    if (requiredScope !== null && !API_KEY_SCOPES.includes(requiredScope)) {
+      return { status: "forbidden" };
+    }
     const used = await this.pool.query(
       `update organization_cli_credentials as credential
        set last_used_at = greatest(coalesce(credential.last_used_at, to_timestamp(0)), now())

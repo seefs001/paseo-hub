@@ -32,6 +32,8 @@ import type { TriggerProvider } from "../triggers/index.js";
 import type { ExecutionAuthority } from "../execution-authority/index.js";
 import { OutputExecutorRegistry } from "../execution-capabilities/outputs.js";
 import { executionToolPolicy } from "../execution-capabilities/tool-policy.js";
+import { executionLinkUrl } from "../agent-executions/link.js";
+import { recordRunEvent } from "../workflows/journal.js";
 import {
   notifyAgentExecutionCompleted,
   notifyAgentExecutionFailed,
@@ -155,6 +157,7 @@ export class DaemonDispatchLifecycle {
   private readonly startedExecutions = new Set<string>();
   private readonly pendingStreamHandlersByExecution = new Map<string, Promise<void>>();
   private readonly deadlineTimersByExecution = new Map<string, () => void>();
+  private readonly attentionTimersByExecution = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly activeExecutionDispatches = new Map<string, Promise<unknown>>();
   private readonly reconcilingHubActions = new Map<string, Promise<void>>();
   private readonly daemonRecoveries = new Set<Promise<void>>();
@@ -178,6 +181,8 @@ export class DaemonDispatchLifecycle {
     this.executionSubscriptions.clear();
     for (const clear of this.deadlineTimersByExecution.values()) clear();
     this.deadlineTimersByExecution.clear();
+    for (const timer of this.attentionTimersByExecution.values()) clearTimeout(timer);
+    this.attentionTimersByExecution.clear();
     this.startedExecutions.clear();
     await Promise.allSettled([
       ...this.daemonRecoveries,
@@ -624,12 +629,20 @@ export class DaemonDispatchLifecycle {
       case "turn_completed":
       case "turn_failed":
       case "turn_canceled":
+        this.clearAttentionTimer(executionId);
         await this.refreshAgentIdleDeadline(executionId, observedAt);
         return;
       case "permission_requested":
-      case "permission_resolved":
-      case "turn_started":
       case "attention_required":
+        await this.refreshAgentIdleDeadline(executionId, observedAt);
+        await this.handleAttentionRequested(executionId, event, observedAt);
+        return;
+      case "permission_resolved":
+        this.clearAttentionTimer(executionId);
+        await this.refreshAgentIdleDeadline(executionId, observedAt);
+        await this.handleAttentionResolved(executionId, event, observedAt);
+        return;
+      case "turn_started":
         await this.refreshAgentIdleDeadline(executionId, observedAt);
         return;
     }
@@ -1695,8 +1708,100 @@ export class DaemonDispatchLifecycle {
   }
 
   private releaseExecutionResources(executionId: string): void {
+    this.clearAttentionTimer(executionId);
     this.executionSubscriptions.get(executionId)?.();
     this.executionSubscriptions.delete(executionId);
+  }
+
+  private clearAttentionTimer(executionId: string): void {
+    const existing = this.attentionTimersByExecution.get(executionId);
+    if (existing === undefined) return;
+    clearTimeout(existing);
+    this.attentionTimersByExecution.delete(executionId);
+  }
+
+  private async handleAttentionRequested(
+    executionId: string,
+    event: Extract<DaemonAgentStreamEvent, { type: "permission_requested" | "attention_required" }>,
+    observedAt: Date,
+  ): Promise<void> {
+    const data = attentionEventData(event);
+    await recordRunEvent(
+      this.options.database,
+      { agentExecutionId: executionId, kind: "attention_requested", data, createdAt: observedAt },
+      (error) => this.report(error, "daemon.attention.journal", { executionId }),
+    );
+    const execution = await this.options.database.findAgentExecutionById(executionId);
+    const onAttention = execution?.launchIntent?.onAttention;
+    if (
+      execution === undefined ||
+      isTerminalExecutionStatus(execution.status) ||
+      onAttention === undefined
+    ) {
+      return;
+    }
+    this.clearAttentionTimer(executionId);
+    const timer = setTimeout(() => {
+      this.attentionTimersByExecution.delete(executionId);
+      void this.deliverAttentionNotification(executionId, data);
+    }, onAttention.afterMs);
+    timer.unref?.();
+    this.attentionTimersByExecution.set(executionId, timer);
+  }
+
+  private async handleAttentionResolved(
+    executionId: string,
+    event: Extract<DaemonAgentStreamEvent, { type: "permission_resolved" }>,
+    observedAt: Date,
+  ): Promise<void> {
+    await recordRunEvent(
+      this.options.database,
+      {
+        agentExecutionId: executionId,
+        kind: "attention_resolved",
+        data: attentionEventData(event),
+        createdAt: observedAt,
+      },
+      (error) => this.report(error, "daemon.attention.journal", { executionId }),
+    );
+  }
+
+  private async deliverAttentionNotification(
+    executionId: string,
+    data: Readonly<Record<string, JsonValue>>,
+  ): Promise<void> {
+    if (this.stopping) return;
+    try {
+      const execution = await this.options.database.findAgentExecutionById(executionId);
+      const intent = execution?.launchIntent;
+      const onAttention = intent?.onAttention;
+      if (
+        execution === undefined ||
+        isTerminalExecutionStatus(execution.status) ||
+        intent === null ||
+        intent === undefined ||
+        onAttention === undefined
+      ) {
+        return;
+      }
+      if (!this.executionCapabilities.isAvailable(onAttention.output, intent.outputContext)) return;
+      const openInPaseoUrl = executionLinkUrl(this.options.publicBaseUrl, execution);
+      const detail = attentionDetailFromData(data);
+      const content =
+        onAttention.message ??
+        (detail === undefined
+          ? `Run "${intent.triggerName}" is waiting for approval.`
+          : `Run "${intent.triggerName}" is waiting for approval: ${detail}`);
+      await this.executionCapabilities.execute({
+        agentExecutionId: executionId,
+        ...(openInPaseoUrl === undefined ? {} : { openInPaseoUrl }),
+        toolType: onAttention.output,
+        args: { content },
+        outputContext: intent.outputContext,
+      });
+    } catch (error) {
+      this.report(error, "daemon.attention.notify", { executionId });
+    }
   }
 
   private async expireExecutionAtCurrentDeadline(
@@ -2132,4 +2237,51 @@ async function withHubActionTimeout<T>(
   } finally {
     clearTimer?.();
   }
+}
+
+const MAX_ATTENTION_FIELD_CHARS = 500;
+
+function pickBoundedString(source: Record<string, unknown>, key: string): string | undefined {
+  const value = source[key];
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return undefined;
+  return trimmed.slice(0, MAX_ATTENTION_FIELD_CHARS);
+}
+
+function attentionDetailFromData(data: Readonly<Record<string, JsonValue>>): string | undefined {
+  for (const key of ["title", "toolName", "reason"]) {
+    const value = data[key];
+    if (typeof value === "string" && value.length > 0) return value;
+  }
+  return undefined;
+}
+
+function attentionEventData(
+  event: Extract<
+    DaemonAgentStreamEvent,
+    { type: "permission_requested" | "permission_resolved" | "attention_required" }
+  >,
+): Record<string, JsonValue> {
+  const data: Record<string, JsonValue> = {
+    eventType: event.type,
+    provider: event.provider,
+  };
+  const source: Record<string, unknown> =
+    event.type === "permission_requested" ? event.request : (event as Record<string, unknown>);
+  for (const key of [
+    "id",
+    "requestId",
+    "title",
+    "toolName",
+    "name",
+    "reason",
+    "description",
+    "resolution",
+    "decision",
+  ]) {
+    const value = pickBoundedString(source, key);
+    if (value !== undefined) data[key] = value;
+  }
+  return data;
 }

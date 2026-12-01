@@ -1,6 +1,9 @@
+import { z } from "zod";
 import type { ApiKeyScope } from "../auth/api-key-contract.js";
 import type {
   DispatchManualRunResult,
+  GetTriggerResult,
+  InspectCredentialResult,
   ReadRunJournalResult,
   InstallConfigurationResult,
   InstallTriggerResult,
@@ -15,13 +18,16 @@ import type {
   ValidateTriggerResult,
 } from "../public-operations/index.js";
 import {
+  CredentialIntrospectionSchema,
   DispatchManualRunRequestSchema,
   DispatchedManualRunSchema,
   EnrollmentTokenSchema,
   InstallConfigurationRequestSchema,
+  InstallTriggerRequestSchema,
   InstalledConfigurationSchema,
   InstalledTriggerSchema,
   ProjectListSchema,
+  TriggerExportSchema,
   TriggerListSchema,
   ConfigurationResourcesSchema,
   SetupResourcesSchema,
@@ -37,6 +43,8 @@ import {
 export type PublicOperationId =
   | "rotateWebhookSecret"
   | "listTriggers"
+  | "getTrigger"
+  | "inspectCredential"
   | "validateTrigger"
   | "installTrigger"
   | "listProjects"
@@ -52,19 +60,22 @@ export interface PublicOperationDefinition {
   id: PublicOperationId;
   method: "get" | "post";
   path: string;
-  scope: ApiKeyScope;
+  scope: ApiKeyScope | undefined;
   requestSchema?:
     | typeof InstallConfigurationRequestSchema
+    | typeof InstallTriggerRequestSchema
     | typeof DispatchManualRunRequestSchema
     | typeof TriggerYamlRequestSchema
     | typeof WebhookSecretRequestSchema
     | typeof RunJournalRequestSchema;
   successSchema:
+    | typeof CredentialIntrospectionSchema
     | typeof InstalledTriggerSchema
     | typeof ValidatedTriggerSchema
     | typeof InstalledConfigurationSchema
     | typeof ValidatedConfigurationSchema
     | typeof ProjectListSchema
+    | typeof TriggerExportSchema
     | typeof TriggerListSchema
     | typeof ConfigurationResourcesSchema
     | typeof SetupResourcesSchema
@@ -74,7 +85,9 @@ export interface PublicOperationDefinition {
     | typeof RunJournalSchema;
   successStatus: 200 | 201;
   resultMapping:
+    | "credential"
     | "webhook-secret"
+    | "trigger"
     | "trigger-validation"
     | "triggers"
     | "trigger-installation"
@@ -95,7 +108,9 @@ export interface PublicOperationDefinition {
     authorization: Parameters<PublicOperations["issueEnrollmentToken"]>[0],
     input: unknown,
   ): Promise<
+    | InspectCredentialResult
     | RotateWebhookSecretResult
+    | GetTriggerResult
     | ListProjectsResult
     | ListTriggersResult
     | ValidateTriggerResult
@@ -157,7 +172,76 @@ export const publicOperationManifest: readonly PublicOperationDefinition[] = [
       500: "The operation failed unexpectedly.",
       503: "Hub authentication or storage is unavailable.",
     },
-    invoke: (operations, authorization) => operations.listTriggers(authorization),
+    invoke: (operations, authorization, input) => {
+      const options = ListTriggersQuerySchema.parse(input);
+      return operations.listTriggers(authorization, options);
+    },
+  },
+  {
+    id: "getTrigger",
+    method: "get",
+    path: "/api/v1/triggers/{triggerRef}",
+    scope: "configuration:validate",
+    successSchema: TriggerExportSchema,
+    successStatus: 200,
+    resultMapping: "trigger",
+    summary: "Get one trigger",
+    description: "Fetches one active trigger by UUID or name with its deployable YAML document.",
+    tag: "Triggers",
+    responses: {
+      200: "The matching active trigger.",
+      401: "The bearer credential is missing, malformed, or revoked.",
+      403: "The bearer credential lacks configuration:validate.",
+      404: "No trigger with this ID or name belongs to the organization.",
+      500: "The operation failed unexpectedly.",
+      503: "Hub authentication or storage is unavailable.",
+    },
+    invoke: async (operations, authorization, input) => {
+      const triggerRef =
+        typeof input === "object" && input !== null && "triggerRef" in input
+          ? String((input as { triggerRef: unknown }).triggerRef)
+          : "";
+      if (operations.getTrigger !== undefined) {
+        return operations.getTrigger(authorization, triggerRef);
+      }
+      const listed = await operations.listTriggers(authorization);
+      if (listed.status !== "listed") return listed;
+      const found = listed.triggers.find(
+        (trigger) => trigger.id === triggerRef || trigger.name === triggerRef,
+      );
+      return found === undefined
+        ? { status: "trigger_not_found" as const }
+        : { status: "found" as const, trigger: found };
+    },
+  },
+  {
+    id: "inspectCredential",
+    method: "get",
+    path: "/api/v1/credential",
+    scope: undefined,
+    successSchema: CredentialIntrospectionSchema,
+    successStatus: 200,
+    resultMapping: "credential",
+    summary: "Inspect current credential",
+    description:
+      "Returns the authenticated credential identity, organization ID, and granted scopes.",
+    tag: "Configurations",
+    responses: {
+      200: "The authenticated credential metadata and scopes.",
+      401: "The bearer credential is missing, malformed, or revoked.",
+      500: "The operation failed unexpectedly.",
+      503: "Hub authentication or storage is unavailable.",
+    },
+    invoke: (operations, authorization) =>
+      operations.inspectCredential !== undefined
+        ? operations.inspectCredential(authorization)
+        : Promise.resolve({
+            status: "inspected" as const,
+            kind: authorization.kind,
+            credentialId: authorization.credentialId,
+            organizationId: authorization.organizationId,
+            scopes: [...authorization.scopes],
+          }),
   },
   {
     id: "validateTrigger",
@@ -169,7 +253,8 @@ export const publicOperationManifest: readonly PublicOperationDefinition[] = [
     successStatus: 200,
     resultMapping: "trigger-validation",
     summary: "Validate one trigger",
-    description: "Validates one self-contained trigger against organization resources.",
+    description:
+      "Validates one self-contained trigger against organization resources and returns a dry-run diff against the active revision when one exists.",
     tag: "Triggers",
     responses: {
       200: "The trigger is valid.",
@@ -187,23 +272,25 @@ export const publicOperationManifest: readonly PublicOperationDefinition[] = [
     method: "post",
     path: "/api/v1/triggers/install",
     scope: "configuration:install",
-    requestSchema: TriggerYamlRequestSchema,
+    requestSchema: InstallTriggerRequestSchema,
     successSchema: InstalledTriggerSchema,
     successStatus: 201,
     resultMapping: "trigger-installation",
     summary: "Install one trigger",
-    description: "Creates or replaces an organization trigger by its YAML name.",
+    description:
+      "Creates or replaces an organization trigger by its YAML name. Supply expectedRevisionId for optimistic concurrency.",
     tag: "Triggers",
     responses: {
       201: "The trigger revision is active.",
       400: "The JSON request is malformed.",
       401: "The bearer credential is missing, malformed, or revoked.",
       403: "The bearer credential lacks configuration:install.",
+      409: "The active revision does not match expectedRevisionId.",
       422: "The trigger YAML or referenced organization resource is invalid.",
       503: "Hub authentication or storage is unavailable.",
     },
     invoke: (operations, authorization, input) =>
-      operations.installTrigger(authorization, TriggerYamlRequestSchema.parse(input)),
+      operations.installTrigger(authorization, InstallTriggerRequestSchema.parse(input)),
   },
   {
     id: "listProjects",
@@ -400,6 +487,15 @@ export const publicOperationManifest: readonly PublicOperationDefinition[] = [
         : operations.readRunJournal(authorization, RunJournalRequestSchema.parse(input)),
   },
 ];
+
+const ListTriggersQuerySchema = z
+  .object({
+    query: z.string().optional(),
+    cursor: z.string().optional(),
+    limit: z.number().int().positive().optional(),
+    includeYaml: z.boolean().optional(),
+  })
+  .optional();
 
 export function publicOperation(id: PublicOperationId): PublicOperationDefinition {
   const definition = publicOperationManifest.find((candidate) => candidate.id === id);

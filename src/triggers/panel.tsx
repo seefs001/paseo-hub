@@ -5,7 +5,16 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { ArrowLeft, Braces, FileText, LockKeyhole, Plus } from "lucide-react";
-import { useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import {
+  Suspense,
+  lazy,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 
 import { Card } from "../components/app/card.js";
 import { Combobox, type ComboboxOption } from "../components/app/combobox.js";
@@ -27,7 +36,9 @@ import { Button } from "../components/ui/button.js";
 import { Textarea } from "../components/ui/textarea.js";
 import { SiteHeaderActions } from "../shell/site-header-actions.js";
 import { ProviderGlyph } from "../connections/provider-glyph.js";
-import { CodeEditor } from "../projects/configuration/code-editor.js";
+const LazyCodeEditor = lazy(async () => ({
+  default: (await import("../projects/configuration/code-editor.js")).CodeEditor,
+}));
 import { useRouteTenant } from "../projects/context.js";
 import { ActivityLink } from "../activity/link.js";
 import type { Result } from "../contract/respond.js";
@@ -466,13 +477,21 @@ function TriggerEditor({
                 <span className="truncate font-mono text-xs">trigger.yaml</span>
                 <CopyButton label="Trigger YAML" value={editor.yaml} />
               </div>
-              <CodeEditor
-                value={editor.yaml}
-                language="yaml"
-                readOnly={!snapshot.canManage || legacy}
-                label="Trigger YAML"
-                onChange={editor.setYaml}
-              />
+              <Suspense
+                fallback={
+                  <div className="flex items-center justify-center p-6 text-xs text-muted-foreground">
+                    <Spinner />
+                  </div>
+                }
+              >
+                <LazyCodeEditor
+                  value={editor.yaml}
+                  language="yaml"
+                  readOnly={!snapshot.canManage || legacy}
+                  label="Trigger YAML"
+                  onChange={editor.setYaml}
+                />
+              </Suspense>
             </div>
           ) : (
             <TriggerForm

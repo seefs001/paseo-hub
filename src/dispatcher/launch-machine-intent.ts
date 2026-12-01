@@ -2,7 +2,7 @@ import type { IntegrationToolGrants } from "../integration-tools/grants.js";
 import type { AllowedOutput } from "../execution-capabilities/outputs.js";
 import type { TriggerAgentConfig } from "../triggers/index.js";
 import type { WorktreeTarget } from "../config/index.js";
-import type { JsonValue } from "../config/compiler.js";
+import type { CompiledAttentionNotification, JsonValue } from "../config/compiler.js";
 import type { CompiledGitHubAuthority } from "../config/github-authority.js";
 
 export const DEFAULT_STARTUP_TIMEOUT_MS = 120_000;
@@ -37,6 +37,7 @@ export interface LaunchMachineIntent {
   prompt: string;
   agent: TriggerAgentConfig;
   allowOutputs: readonly AllowedOutput[];
+  onAttention?: CompiledAttentionNotification;
   timeoutMs?: number;
   startupTimeoutMs?: number;
   idleTimeoutMs?: number;
@@ -66,6 +67,7 @@ export function buildLaunchMachineIntent(input: {
   prompt: string;
   agent: TriggerAgentConfig;
   allowOutputs: readonly AllowedOutput[];
+  onAttention?: CompiledAttentionNotification;
   timeoutMs?: number;
   startupTimeoutMs?: number;
   idleTimeoutMs?: number;
@@ -91,6 +93,7 @@ export function buildLaunchMachineIntent(input: {
     prompt: input.prompt,
     agent: input.agent,
     allowOutputs: input.allowOutputs,
+    ...(input.onAttention === undefined ? {} : { onAttention: input.onAttention }),
     ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
     ...(input.startupTimeoutMs === undefined ? {} : { startupTimeoutMs: input.startupTimeoutMs }),
     ...(input.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: input.idleTimeoutMs }),

@@ -184,6 +184,14 @@ const EnvironmentSchema = z.discriminatedUnion("kind", [
 
 const AuthoredAgentSelectionSchema = z.union([AgentSchema, z.string().min(1)]);
 
+const AuthoredAttentionNotificationSchema = z
+  .object({
+    output: z.string().regex(EVENT_NAME),
+    after: z.string().min(1).default("2m"),
+    message: z.string().min(1).max(2_000).optional(),
+  })
+  .strict();
+
 const StepSchema = z
   .object({
     id: z.string().min(1),
@@ -201,6 +209,7 @@ const StepSchema = z
     if: z.string().min(1).optional(),
     output: z.object({ schema: JsonSchemaSchema }).strict().optional(),
     allow_outputs: z.array(AllowOutputSchema).optional(),
+    on_attention: AuthoredAttentionNotificationSchema.optional(),
     auto_archive: z.boolean().optional(),
     background: z.boolean().optional(),
   })
@@ -274,6 +283,12 @@ export interface CompiledInput {
   choices?: readonly JsonPrimitive[] | undefined;
 }
 
+export interface CompiledAttentionNotification {
+  output: string;
+  afterMs: number;
+  message?: string | undefined;
+}
+
 export interface CompiledStep {
   continuation?: import("../triggers/continuation.js").Continuation | undefined;
   id: string;
@@ -298,6 +313,7 @@ export interface CompiledStep {
     required: boolean;
     choices?: boolean | undefined;
   }[];
+  onAttention?: CompiledAttentionNotification | undefined;
   autoArchive: boolean;
   background: boolean;
 }
@@ -470,6 +486,14 @@ const CompiledStepSchema: z.ZodType<CompiledStep> = z
         })
         .strict(),
     ),
+    onAttention: z
+      .object({
+        output: z.string().regex(EVENT_NAME),
+        afterMs: z.number().int().positive().max(MAX_DURATION_MS),
+        message: z.string().min(1).max(2_000).optional(),
+      })
+      .strict()
+      .optional(),
     autoArchive: z.boolean(),
     background: z.boolean().default(false),
   })
@@ -677,6 +701,22 @@ function compileStep(
     ...(step.tools === undefined ? {} : { tools: normalizeIntegrationToolGrants(step.tools) }),
     ...(condition === undefined ? {} : { condition }),
     ...(outputDeclaration === undefined ? {} : { output: outputDeclaration }),
+    ...(step.on_attention === undefined
+      ? {}
+      : {
+          onAttention: {
+            output: step.on_attention.output,
+            afterMs: compileAt([...stepPath, "on_attention", "after"], () =>
+              parseDurationMs(
+                step.on_attention!.after,
+                `trigger ${trigger.name} step ${step.id} on_attention.after`,
+              ),
+            ),
+            ...(step.on_attention.message === undefined
+              ? {}
+              : { message: step.on_attention.message }),
+          },
+        }),
     allowOutputs: (step.allow_outputs ?? []).map((allowOutput) => {
       const grant = {
         type: allowOutput.type,

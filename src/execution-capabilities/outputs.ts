@@ -217,7 +217,7 @@ export class OutputExecutorRegistry {
     });
   }
 
-  private isAvailable(type: string, outputContext: unknown): boolean {
+  isAvailable(type: string, outputContext: unknown): boolean {
     const capability = this.capabilities.get(type);
     return capability !== undefined && (capability.available?.(outputContext) ?? true);
   }

@@ -1,4 +1,5 @@
 import { OpenAPIRegistry, OpenApiGeneratorV31 } from "@asteasolutions/zod-to-openapi";
+import { z } from "zod";
 import {
   CliAuthorizationPollSchema,
   CliAuthorizationSchema,
@@ -98,6 +99,30 @@ for (const definition of publicOperationManifest) {
           },
     ]),
   );
+  const pathParams = definition.path.includes("{triggerRef}")
+    ? z.object({ triggerRef: z.string().min(1) })
+    : undefined;
+  const queryParams =
+    definition.id === "listTriggers"
+      ? z.object({
+          query: z.string().optional(),
+          cursor: z.string().optional(),
+          limit: z.string().optional(),
+          includeYaml: z.enum(["true", "false"]).optional(),
+        })
+      : undefined;
+  const requestConfig = {
+    ...(pathParams === undefined ? {} : { params: pathParams }),
+    ...(queryParams === undefined ? {} : { query: queryParams }),
+    ...(definition.requestSchema === undefined
+      ? {}
+      : {
+          body: {
+            required: true,
+            content: { "application/json": { schema: definition.requestSchema } },
+          },
+        }),
+  };
   registry.registerPath({
     method: definition.method,
     path: definition.path,
@@ -106,18 +131,9 @@ for (const definition of publicOperationManifest) {
     description: definition.description,
     tags: [definition.tag],
     security: [{ bearerAuth: [] }],
-    ...(definition.requestSchema === undefined
-      ? {}
-      : {
-          request: {
-            body: {
-              required: true,
-              content: { "application/json": { schema: definition.requestSchema } },
-            },
-          },
-        }),
+    ...(Object.keys(requestConfig).length === 0 ? {} : { request: requestConfig }),
     responses,
-    "x-required-scopes": [definition.scope],
+    "x-required-scopes": definition.scope === undefined ? [] : [definition.scope],
   });
 }
 

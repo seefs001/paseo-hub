@@ -111,12 +111,45 @@ export const HubDaemonServerInfoEnvelopeSchema = z.object({
           .object({
             providersSnapshot: z.boolean().optional(),
             hubAgentFileRead: z.boolean().optional(),
+            sessionUrlTemplate: z.string().min(1).max(1_000).optional(),
           })
           .optional(),
       })
       .passthrough(),
   }),
 });
+
+const SESSION_URL_PLACEHOLDER = "{agentId}";
+
+/**
+ * Validates a daemon-advertised session URL template at the protocol boundary. Only http/https
+ * URLs containing `{agentId}` are accepted so a daemon cannot inject javascript: or data: links.
+ */
+export function normalizeSessionUrlTemplate(template: unknown): string | undefined {
+  if (typeof template !== "string") return undefined;
+  const trimmed = template.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > 1_000 ||
+    !trimmed.includes(SESSION_URL_PLACEHOLDER)
+  ) {
+    return undefined;
+  }
+  const sample = renderSessionUrl(trimmed, "sample-agent");
+  return sample === undefined ? undefined : trimmed;
+}
+
+export function renderSessionUrl(template: string, agentId: string): string | undefined {
+  if (!template.includes(SESSION_URL_PLACEHOLDER)) return undefined;
+  const candidate = template.replaceAll(SESSION_URL_PLACEHOLDER, encodeURIComponent(agentId));
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined;
+    return parsed.toString();
+  } catch {
+    return undefined;
+  }
+}
 
 export const HubExecutionAgentStreamEventSchema = z.discriminatedUnion("type", [
   z

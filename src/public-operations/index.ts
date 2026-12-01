@@ -11,9 +11,12 @@ import { ManualRunRejected } from "../triggers/manual/provider.js";
 import type {
   DispatchManualRunInput,
   DispatchManualRunResult,
+  ListTriggersOptions,
+  ListTriggersResult,
   PublicOperationCapabilities,
   PublicOperationRepository,
   PublicOperations,
+  PublicTrigger,
 } from "./types.js";
 import { TriggerDocumentError } from "../triggers/configuration/index.js";
 
@@ -38,15 +41,38 @@ export function createPublicOperations(
         return storageUnavailableOrThrow(error);
       }
     },
-    async listTriggers(authorization) {
+    async listTriggers(authorization, options) {
       try {
-        return {
-          status: "listed",
-          triggers: await triggerCapability(capabilities, authorization.organizationId).list(),
-        };
+        const all = await triggerCapability(capabilities, authorization.organizationId).list();
+        return filterAndPageTriggers(all, options);
       } catch (error) {
         return storageUnavailableOrThrow(error);
       }
+    },
+    async getTrigger(authorization, triggerRef) {
+      try {
+        const capability = triggerCapability(capabilities, authorization.organizationId);
+        const found =
+          capability.get !== undefined
+            ? await capability.get(triggerRef)
+            : (await capability.list()).find(
+                (trigger) => trigger.id === triggerRef || trigger.name === triggerRef,
+              );
+        return found === undefined
+          ? { status: "trigger_not_found" }
+          : { status: "found", trigger: found };
+      } catch (error) {
+        return storageUnavailableOrThrow(error);
+      }
+    },
+    inspectCredential(authorization) {
+      return Promise.resolve({
+        status: "inspected",
+        kind: authorization.kind,
+        credentialId: authorization.credentialId,
+        organizationId: authorization.organizationId,
+        scopes: [...authorization.scopes],
+      });
     },
     async validateTrigger(authorization, input) {
       try {
@@ -54,7 +80,15 @@ export function createPublicOperations(
           capabilities,
           authorization.organizationId,
         ).validate(input.yaml);
-        return { status: "valid", name: trigger.name, valid: true };
+        return {
+          status: "valid",
+          name: trigger.name,
+          valid: true,
+          ...(trigger.currentRevisionId === undefined
+            ? {}
+            : { currentRevisionId: trigger.currentRevisionId }),
+          ...(trigger.changes === undefined ? {} : { changes: trigger.changes }),
+        };
       } catch (error) {
         if (error instanceof TriggerDocumentError) {
           return { status: "invalid_trigger", issues: error.issues };
@@ -69,10 +103,23 @@ export function createPublicOperations(
           authorization.organizationId,
         ).install({
           yaml: input.yaml,
+          ...(input.expectedRevisionId === undefined
+            ? {}
+            : { expectedRevisionId: input.expectedRevisionId }),
           credentialId: authorization.credentialId,
           credentialKind: authorization.kind,
         });
-        return { status: "installed", ...installed, active: true };
+        if (installed.status === "revision_mismatch") {
+          return installed;
+        }
+        return {
+          status: "installed",
+          triggerId: installed.triggerId,
+          name: installed.name,
+          revisionId: installed.revisionId,
+          version: installed.version,
+          active: true,
+        };
       } catch (error) {
         if (error instanceof TriggerDocumentError) {
           return { status: "invalid_trigger", issues: error.issues };
@@ -258,6 +305,60 @@ function triggerCapability(capabilities: PublicOperationCapabilities, organizati
     throw new Error("organization triggers are unavailable");
   }
   return capabilities.triggerForOrganization(organizationId);
+}
+
+function parseOffsetCursor(cursor: string | undefined): number {
+  if (cursor === undefined || cursor.length === 0) return 0;
+  try {
+    const decoded = Buffer.from(cursor, "base64url").toString("utf8");
+    const parsed = Number.parseInt(decoded, 10);
+    return Number.isInteger(parsed) && parsed >= 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function encodeOffsetCursor(offset: number): string {
+  return Buffer.from(String(offset), "utf8").toString("base64url");
+}
+
+function filterAndPageTriggers(
+  all: readonly PublicTrigger[],
+  options: ListTriggersOptions | undefined,
+): ListTriggersResult {
+  const query = options?.query?.trim().toLowerCase();
+  const filtered =
+    query === undefined || query.length === 0
+      ? all
+      : all.filter(
+          (trigger) =>
+            trigger.name.toLowerCase().includes(query) || trigger.id.toLowerCase().includes(query),
+        );
+  const includeYaml = options?.includeYaml !== false;
+  const projectTrigger = (trigger: PublicTrigger): PublicTrigger => {
+    if (includeYaml) return trigger;
+    const { yaml: _yaml, ...summary } = trigger;
+    return summary;
+  };
+  const hasPaging =
+    options?.limit !== undefined ||
+    options?.cursor !== undefined ||
+    (query !== undefined && query.length > 0) ||
+    !includeYaml;
+  if (!hasPaging) {
+    return { status: "listed", triggers: filtered };
+  }
+  const offset = parseOffsetCursor(options?.cursor);
+  const limit =
+    options?.limit === undefined ? filtered.length : Math.max(1, Math.min(100, options.limit));
+  const slice = filtered.slice(offset, offset + limit).map(projectTrigger);
+  const nextOffset = offset + slice.length;
+  return {
+    status: "listed",
+    triggers: slice,
+    total: filtered.length,
+    nextCursor: nextOffset < filtered.length ? encodeOffsetCursor(nextOffset) : null,
+  };
 }
 
 async function dispatchManualRun(

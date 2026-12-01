@@ -3,4 +3,5 @@ import type { OperationAuthorizationResult } from "./api-keys.js";
 
 export interface OperationAuthenticator {
   authorize(request: Request, requiredScope: ApiKeyScope): Promise<OperationAuthorizationResult>;
+  authenticate?(request: Request): Promise<OperationAuthorizationResult>;
 }

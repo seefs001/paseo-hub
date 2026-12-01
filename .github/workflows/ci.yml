@@ -131,6 +131,12 @@ jobs:
       - name: Build production application
         run: npm run build
 
+      - name: Check routeTree.gen.ts for drift
+        run: git diff --exit-code -- src/routeTree.gen.ts
+
+      - name: Check client bundle budgets
+        run: npm run bundle:budget
+
   browser-e2e:
     runs-on: ubuntu-latest
     env:

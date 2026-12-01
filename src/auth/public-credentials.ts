@@ -14,4 +14,11 @@ export class PublicCredentialAuthenticator implements OperationAuthenticator {
       ? this.cliCredentials.authorize(request, requiredScope)
       : this.apiKeys.authorize(request, requiredScope);
   }
+
+  authenticate(request: Request) {
+    const authorization = request.headers.get("authorization");
+    return authorization?.startsWith(`Bearer ${CLI_CREDENTIAL_PREFIX}`)
+      ? this.cliCredentials.authenticate(request)
+      : this.apiKeys.authenticate(request);
+  }
 }

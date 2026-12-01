@@ -50,6 +50,8 @@
     "db:migrate": "tsx src/db/migrate.ts",
     "db:generate": "drizzle-kit generate",
     "db:check": "scripts/check-drizzle.sh",
+    "route-tree:check": "scripts/check-route-tree.sh",
+    "bundle:budget": "node scripts/check-bundle-budget.mjs",
     "docker:smoke": "scripts/docker-smoke.sh"
   },
   "dependencies": {

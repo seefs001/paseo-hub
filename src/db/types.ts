@@ -886,6 +886,8 @@ export const TRIGGER_RUN_EVENT_KINDS = [
   "step_dispatch_requested",
   "step_dispatch_recovered",
   "agent_finish_claimed",
+  "attention_requested",
+  "attention_resolved",
   "output_succeeded",
   "output_failed",
   "output_unknown",

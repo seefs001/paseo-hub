@@ -187,6 +187,30 @@ export const TriggerOutputSchema = z
       "A grant for one output tool. Conversational events already receive an unlimited <provider>.reply.",
   });
 
+export const TriggerAttentionNotificationSchema = z
+  .object({
+    output: z.string().regex(EVENT_NAME).meta({
+      description:
+        "Output capability to notify when the agent waits for approval, such as telegram.reply, slack.reply, or discord.reply.",
+    }),
+    after: z
+      .string()
+      .min(1)
+      .default("2m")
+      .meta({
+        description: `How long the agent must wait for attention before notifying. ${DURATION_DESCRIPTION}`,
+      }),
+    message: z.string().min(1).max(2_000).optional().meta({
+      description:
+        "Optional custom message sent when the agent stays blocked waiting for approval.",
+    }),
+  })
+  .strict()
+  .meta({
+    description:
+      "Optional delayed notification when a run requests approval or attention. Canceled if resolved before the delay expires.",
+  });
+
 export const TriggerRunSchema = z
   .object({
     target: TriggerTargetSchema,
@@ -239,6 +263,7 @@ export const TriggerRunSchema = z
       .record(z.string().regex(EVENT_NAME), TriggerOutputSchema)
       .optional()
       .meta({ description: "Output tool grants, keyed by output type." }),
+    on_attention: TriggerAttentionNotificationSchema.optional(),
     auto_archive: z
       .boolean()
       .default(true)

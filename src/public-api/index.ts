@@ -4,11 +4,14 @@ import { isDatabaseUnavailableError } from "../db/errors.js";
 import { reportFailure } from "../failures/index.js";
 import type {
   DispatchManualRunResult,
+  GetTriggerResult,
+  InspectCredentialResult,
   ReadRunJournalResult,
   InstallConfigurationResult,
   InstallTriggerResult,
   IssueEnrollmentTokenResult,
   ListProjectsResult,
+  ListTriggersOptions,
   ListTriggersResult,
   RotateWebhookSecretResult,
   ListConfigurationResourcesResult,
@@ -19,12 +22,14 @@ import type {
   ValidateTriggerResult,
 } from "../public-operations/index.js";
 import {
+  CredentialIntrospectionSchema,
   DispatchedManualRunSchema,
   RunJournalSchema,
   EnrollmentTokenSchema,
   InstalledConfigurationSchema,
   InstalledTriggerSchema,
   ProjectListSchema,
+  TriggerExportSchema,
   TriggerListSchema,
   ConfigurationResourcesSchema,
   SetupResourcesSchema,
@@ -45,7 +50,9 @@ import {
 export type { PublicOperationId } from "./operation-manifest.js";
 
 type PublicOperationResult =
+  | InspectCredentialResult
   | RotateWebhookSecretResult
+  | GetTriggerResult
   | ValidateTriggerResult
   | InstallTriggerResult
   | ListTriggersResult
@@ -79,8 +86,8 @@ export function createPublicApi(
     handle(request) {
       const url = new URL(request.url);
       const requestId = request.headers.get("x-request-id")?.trim() || randomUUID();
-      const pathRoutes = publicOperationManifest.filter((route) => route.path === url.pathname);
-      if (pathRoutes.length === 0) {
+      const matched = matchPathRoutes(url.pathname);
+      if (matched.routes.length === 0) {
         return Promise.resolve(
           problem(
             requestId,
@@ -91,7 +98,7 @@ export function createPublicApi(
           ),
         );
       }
-      const route = pathRoutes.find(
+      const route = matched.routes.find(
         (candidate) => candidate.method.toUpperCase() === request.method.toUpperCase(),
       );
       if (route === undefined) {
@@ -104,11 +111,11 @@ export function createPublicApi(
         );
         response.headers.set(
           "allow",
-          pathRoutes.map(({ method }) => method.toUpperCase()).join(", "),
+          matched.routes.map(({ method }) => method.toUpperCase()).join(", "),
         );
         return Promise.resolve(response);
       }
-      return executeSafely(route.id, request, requestId, composition, operations);
+      return executeSafely(route.id, request, requestId, composition, operations, matched.params);
     },
     handleOperation(id, request) {
       const requestId = request.headers.get("x-request-id")?.trim() || randomUUID();
@@ -128,6 +135,7 @@ async function executeSafely(
   requestId: string,
   composition: PublicApiComposition,
   operations: PublicOperations | null,
+  pathParams?: Readonly<Record<string, string>>,
 ): Promise<Response> {
   try {
     if (composition.status === "unavailable" || operations === null) {
@@ -139,7 +147,7 @@ async function executeSafely(
         "Public API authentication or storage is currently unavailable.",
       );
     }
-    return await execute(id, request, requestId, composition.authenticator, operations);
+    return await execute(id, request, requestId, composition.authenticator, operations, pathParams);
   } catch (error) {
     reportFailure(
       error,
@@ -168,12 +176,13 @@ async function execute(
   requestId: string,
   authenticator: OperationAuthenticator,
   operations: PublicOperations,
+  pathParams?: Readonly<Record<string, string>>,
 ): Promise<Response> {
   const definition = publicOperation(id);
   const scope = definition.scope;
   let authorization;
   try {
-    authorization = await authenticator.authorize(request, scope);
+    authorization = await authenticateForOperation(authenticator, request, scope);
   } catch (error) {
     if (!isDatabaseUnavailableError(error)) throw error;
     return problem(
@@ -199,32 +208,24 @@ async function execute(
       403,
       "insufficient_scope",
       "Insufficient scope",
-      `This operation requires the ${scope} scope.`,
+      `This operation requires the ${scope ?? "organization"} scope.`,
     );
   }
   const access: PublicAuthorization = authorization.access;
-  let input: unknown;
-  if (definition.requestSchema !== undefined) {
-    const parsedBody = await readJson(request);
-    if (!parsedBody.success) {
-      return problem(
-        requestId,
-        400,
-        "invalid_json",
-        "Invalid JSON",
-        "Send a JSON request body using Content-Type: application/json.",
-      );
-    }
-    const parsed = definition.requestSchema.safeParse(parsedBody.value);
-    if (!parsed.success) {
-      return validationProblem(requestId, parsed.error.issues);
-    }
-    input = parsed.data;
-  }
-  const result = await definition.invoke(operations, access, input);
+  const parsedInput = await parseOperationInput(definition, request, requestId, pathParams);
+  if ("response" in parsedInput) return parsedInput.response;
+  const result = await definition.invoke(operations, access, parsedInput.input);
   if (definition.resultMapping === "triggers") {
     if (!isTriggersResult(result)) throw new Error("invalid triggers operation result");
     return triggersResponse(requestId, result);
+  }
+  if (definition.resultMapping === "trigger") {
+    if (!isTriggerResult(result)) throw new Error("invalid trigger operation result");
+    return triggerResponse(requestId, result);
+  }
+  if (definition.resultMapping === "credential") {
+    if (!isCredentialResult(result)) throw new Error("invalid credential operation result");
+    return credentialResponse(requestId, result);
   }
   if (definition.resultMapping === "run-journal") {
     if (!isRunJournalResult(result)) throw new Error("invalid run journal operation result");
@@ -234,7 +235,10 @@ async function execute(
 }
 
 function operationResponse(
-  mapping: Exclude<PublicOperationDefinition["resultMapping"], "triggers" | "run-journal">,
+  mapping: Exclude<
+    PublicOperationDefinition["resultMapping"],
+    "triggers" | "trigger" | "credential" | "run-journal"
+  >,
   requestId: string,
   result: PublicOperationResult,
 ): Response {
@@ -299,15 +303,53 @@ function webhookSecretResponse(requestId: string, result: PublicOperationResult)
 }
 
 function triggersResponse(requestId: string, result: ListTriggersResult): Response {
-  return result.status === "listed"
-    ? success(requestId, 200, TriggerListSchema, { triggers: result.triggers })
-    : infrastructureProblem(requestId);
+  if (result.status !== "listed") return infrastructureProblem(requestId);
+  return success(requestId, 200, TriggerListSchema, {
+    triggers: result.triggers,
+    ...(result.total === undefined ? {} : { total: result.total }),
+    ...(result.nextCursor === undefined ? {} : { nextCursor: result.nextCursor }),
+  });
+}
+
+function triggerResponse(requestId: string, result: GetTriggerResult): Response {
+  switch (result.status) {
+    case "found":
+      return success(requestId, 200, TriggerExportSchema, result.trigger);
+    case "trigger_not_found":
+      return problem(
+        requestId,
+        404,
+        "not_found",
+        "Trigger not found",
+        "No trigger with this ID or name belongs to the organization.",
+      );
+    case "infrastructure_unavailable":
+      return infrastructureProblem(requestId);
+  }
+  return assertNever(result);
+}
+
+function credentialResponse(requestId: string, result: InspectCredentialResult): Response {
+  if (result.status !== "inspected") return infrastructureProblem(requestId);
+  return success(requestId, 200, CredentialIntrospectionSchema, {
+    kind: result.kind,
+    credentialId: result.credentialId,
+    organizationId: result.organizationId,
+    scopes: result.scopes,
+  });
 }
 
 function triggerValidationResponse(requestId: string, result: ValidateTriggerResult): Response {
   switch (result.status) {
     case "valid":
-      return success(requestId, 200, ValidatedTriggerSchema, { name: result.name, valid: true });
+      return success(requestId, 200, ValidatedTriggerSchema, {
+        name: result.name,
+        valid: true,
+        ...(result.currentRevisionId === undefined
+          ? {}
+          : { currentRevisionId: result.currentRevisionId }),
+        ...(result.changes === undefined ? {} : { changes: result.changes }),
+      });
     case "invalid_trigger":
       return problem(
         requestId,
@@ -333,6 +375,19 @@ function triggerInstallationResponse(requestId: string, result: InstallTriggerRe
         version: result.version,
         active: true,
       });
+    case "revision_mismatch":
+      return problem(
+        requestId,
+        409,
+        "revision_mismatch",
+        "Trigger revision mismatch",
+        "The active trigger revision changed since it was last read. Fetch the latest revision before installing.",
+        undefined,
+        {
+          currentRevisionId: result.currentRevisionId,
+          currentVersion: result.currentVersion,
+        },
+      );
     case "invalid_trigger":
       return problem(
         requestId,
@@ -623,6 +678,7 @@ function problem(
   title: string,
   detail: string,
   issues?: readonly { path: readonly (string | number)[]; message: string }[],
+  extra?: { currentRevisionId?: string | null; currentVersion?: number | null },
 ): Response {
   const body: Problem = ProblemSchema.parse({
     type: `https://paseo.sh/problems/${code.replaceAll("_", "-")}`,
@@ -632,6 +688,10 @@ function problem(
     code,
     requestId,
     ...(issues === undefined ? {} : { issues }),
+    ...(extra?.currentRevisionId === undefined
+      ? {}
+      : { currentRevisionId: extra.currentRevisionId }),
+    ...(extra?.currentVersion === undefined ? {} : { currentVersion: extra.currentVersion }),
   });
   return Response.json(body, {
     status,
@@ -641,6 +701,87 @@ function problem(
       ...(status === 401 ? { "www-authenticate": "Bearer" } : {}),
     },
   });
+}
+
+function matchPathRoutes(pathname: string): {
+  routes: readonly PublicOperationDefinition[];
+  params?: Readonly<Record<string, string>>;
+} {
+  const exact = publicOperationManifest.filter((route) => route.path === pathname);
+  if (exact.length > 0) return { routes: exact };
+  const prefix = "/api/v1/triggers/";
+  if (pathname.startsWith(prefix)) {
+    const rest = pathname.slice(prefix.length);
+    if (rest.length > 0 && !rest.includes("/")) {
+      const routes = publicOperationManifest.filter(
+        (route) => route.path === "/api/v1/triggers/{triggerRef}",
+      );
+      if (routes.length > 0) {
+        try {
+          return { routes, params: { triggerRef: decodeURIComponent(rest) } };
+        } catch {
+          return { routes: [] };
+        }
+      }
+    }
+  }
+  return { routes: [] };
+}
+
+function authenticateForOperation(
+  authenticator: OperationAuthenticator,
+  request: Request,
+  scope: PublicOperationDefinition["scope"],
+) {
+  if (scope !== undefined) return authenticator.authorize(request, scope);
+  return authenticator.authenticate !== undefined
+    ? authenticator.authenticate(request)
+    : authenticator.authorize(request, "projects:read");
+}
+
+async function parseOperationInput(
+  definition: PublicOperationDefinition,
+  request: Request,
+  requestId: string,
+  pathParams?: Readonly<Record<string, string>>,
+): Promise<{ input: unknown } | { response: Response }> {
+  if (definition.requestSchema !== undefined) {
+    const parsedBody = await readJson(request);
+    if (!parsedBody.success) {
+      return {
+        response: problem(
+          requestId,
+          400,
+          "invalid_json",
+          "Invalid JSON",
+          "Send a JSON request body using Content-Type: application/json.",
+        ),
+      };
+    }
+    const parsed = definition.requestSchema.safeParse(parsedBody.value);
+    if (!parsed.success) {
+      return { response: validationProblem(requestId, parsed.error.issues) };
+    }
+    return { input: parsed.data };
+  }
+  if (definition.id === "listTriggers") {
+    const url = new URL(request.url);
+    const query = url.searchParams.get("query") ?? undefined;
+    const cursor = url.searchParams.get("cursor") ?? undefined;
+    const limitRaw = url.searchParams.get("limit");
+    const limitParsed = limitRaw === null ? undefined : Number.parseInt(limitRaw, 10);
+    const includeYamlRaw = url.searchParams.get("includeYaml");
+    const options: ListTriggersOptions = {
+      ...(query === undefined ? {} : { query }),
+      ...(cursor === undefined ? {} : { cursor }),
+      ...(limitParsed !== undefined && Number.isInteger(limitParsed) && limitParsed > 0
+        ? { limit: limitParsed }
+        : {}),
+      ...(includeYamlRaw === "false" ? { includeYaml: false } : {}),
+    };
+    return { input: options };
+  }
+  return { input: pathParams };
 }
 
 function isInstallationResult(result: PublicOperationResult): result is InstallConfigurationResult {
@@ -667,7 +808,23 @@ function isTriggerInstallationResult(
   return (
     result.status === "infrastructure_unavailable" ||
     result.status === "invalid_trigger" ||
+    result.status === "revision_mismatch" ||
     (result.status === "installed" && "triggerId" in result)
+  );
+}
+
+function isTriggerResult(result: PublicOperationResult): result is GetTriggerResult {
+  return (
+    result.status === "infrastructure_unavailable" ||
+    result.status === "trigger_not_found" ||
+    (result.status === "found" && "trigger" in result)
+  );
+}
+
+function isCredentialResult(result: PublicOperationResult): result is InspectCredentialResult {
+  return (
+    result.status === "infrastructure_unavailable" ||
+    (result.status === "inspected" && "credentialId" in result)
   );
 }
 

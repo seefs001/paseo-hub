@@ -1,6 +1,7 @@
 import type { ApiKeyScope } from "../auth/api-key-contract.js";
 import type { HubBundleFile } from "../config/bundle.js";
 import type { TriggerRunRecord } from "../db/types.js";
+import type { TriggerDiffChange } from "../public-api/trigger-diff.js";
 import type { RunJournal } from "../workflows/journal.js";
 import type { DeploymentProjectResolution } from "../project-deployments/index.js";
 
@@ -142,8 +143,26 @@ export interface TriggerYamlInput {
   yaml: string;
 }
 
+export interface InstallTriggerInput {
+  yaml: string;
+  expectedRevisionId?: string | undefined;
+}
+
+export interface ListTriggersOptions {
+  query?: string | undefined;
+  cursor?: string | undefined;
+  limit?: number | undefined;
+  includeYaml?: boolean | undefined;
+}
+
 export type ValidateTriggerResult =
-  | { status: "valid"; name: string; valid: true }
+  | {
+      status: "valid";
+      name: string;
+      valid: true;
+      currentRevisionId?: string | null;
+      changes?: readonly TriggerDiffChange[];
+    }
   | { status: "invalid_trigger"; issues: readonly DomainIssue[] }
   | InfrastructureUnavailable;
 
@@ -156,6 +175,11 @@ export type InstallTriggerResult =
       version: number;
       active: true;
     }
+  | {
+      status: "revision_mismatch";
+      currentRevisionId: string | null;
+      currentVersion: number | null;
+    }
   | { status: "invalid_trigger"; issues: readonly DomainIssue[] }
   | InfrastructureUnavailable;
 
@@ -164,11 +188,33 @@ export interface PublicTrigger {
   name: string;
   enabled: boolean;
   format: "single_run" | "legacy_multistep";
-  yaml: string;
+  revisionId?: string;
+  version?: number;
+  yaml?: string;
 }
 
 export type ListTriggersResult =
-  | { status: "listed"; triggers: readonly PublicTrigger[] }
+  | {
+      status: "listed";
+      triggers: readonly PublicTrigger[];
+      total?: number;
+      nextCursor?: string | null;
+    }
+  | InfrastructureUnavailable;
+
+export type GetTriggerResult =
+  | { status: "found"; trigger: PublicTrigger }
+  | { status: "trigger_not_found" }
+  | InfrastructureUnavailable;
+
+export type InspectCredentialResult =
+  | {
+      status: "inspected";
+      kind: "apiKey" | "cliCredential";
+      credentialId: string;
+      organizationId: string;
+      scopes: readonly ApiKeyScope[];
+    }
   | InfrastructureUnavailable;
 
 export type RotateWebhookSecretResult =
@@ -181,14 +227,19 @@ export interface PublicOperations {
     authorization: PublicAuthorization,
     triggerId: string,
   ): Promise<RotateWebhookSecretResult>;
-  listTriggers(authorization: PublicAuthorization): Promise<ListTriggersResult>;
+  listTriggers(
+    authorization: PublicAuthorization,
+    options?: ListTriggersOptions,
+  ): Promise<ListTriggersResult>;
+  getTrigger?(authorization: PublicAuthorization, triggerRef: string): Promise<GetTriggerResult>;
+  inspectCredential?(authorization: PublicAuthorization): Promise<InspectCredentialResult>;
   validateTrigger(
     authorization: PublicAuthorization,
     input: TriggerYamlInput,
   ): Promise<ValidateTriggerResult>;
   installTrigger(
     authorization: PublicAuthorization,
-    input: TriggerYamlInput,
+    input: InstallTriggerInput,
   ): Promise<InstallTriggerResult>;
   listProjects(authorization: PublicAuthorization): Promise<ListProjectsResult>;
   listConfigurationResources(
@@ -244,15 +295,34 @@ export interface PublicOperationRepository {
 export interface PublicOperationCapabilities {
   triggerForOrganization?(organizationId: string): {
     list(): Promise<readonly PublicTrigger[]>;
+    get?(triggerRef: string): Promise<PublicTrigger | undefined>;
     rotateWebhookSecret(
       triggerId: string,
     ): Promise<{ endpointId: string; secret: string } | undefined>;
-    validate(yaml: string): Promise<{ name: string }>;
+    validate(yaml: string): Promise<{
+      name: string;
+      currentRevisionId?: string | null;
+      changes?: readonly TriggerDiffChange[];
+    }>;
     install(input: {
       yaml: string;
+      expectedRevisionId?: string | undefined;
       credentialId: string;
       credentialKind: "apiKey" | "cliCredential";
-    }): Promise<{ triggerId: string; name: string; revisionId: string; version: number }>;
+    }): Promise<
+      | {
+          status?: "installed";
+          triggerId: string;
+          name: string;
+          revisionId: string;
+          version: number;
+        }
+      | {
+          status: "revision_mismatch";
+          currentRevisionId: string | null;
+          currentVersion: number | null;
+        }
+    >;
   };
   configurationForProject(projectId: string): {
     validateBundle(

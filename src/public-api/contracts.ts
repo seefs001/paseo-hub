@@ -18,6 +18,16 @@ export const FieldIssueSchema = z
     example: { path: ["projectSlug"], message: "Required" },
   });
 
+export const TriggerDiffChangeSchema = z
+  .object({
+    path: z.string(),
+    kind: z.enum(["added", "removed", "changed"]),
+    before: z.unknown().optional(),
+    after: z.unknown().optional(),
+  })
+  .strict()
+  .openapi("TriggerDiffChange");
+
 export const TriggerYamlRequestSchema = z
   .object({ yaml: z.string().min(1).max(1_000_000) })
   .strict()
@@ -26,8 +36,24 @@ export const TriggerYamlRequestSchema = z
       "One self-contained Paseo trigger YAML document. Its JSON Schema is served at /api/trigger-schema.json.",
   });
 
+export const InstallTriggerRequestSchema = z
+  .object({
+    yaml: z.string().min(1).max(1_000_000),
+    expectedRevisionId: z.string().uuid().optional(),
+  })
+  .strict()
+  .openapi("InstallTriggerRequest", {
+    description:
+      "Installs one self-contained Paseo trigger YAML document. Supply expectedRevisionId to fail with 409 if the active revision changed.",
+  });
+
 export const ValidatedTriggerSchema = z
-  .object({ name: z.string(), valid: z.literal(true) })
+  .object({
+    name: z.string(),
+    valid: z.literal(true),
+    currentRevisionId: z.string().uuid().nullable().optional(),
+    changes: z.array(TriggerDiffChangeSchema).optional(),
+  })
   .strict()
   .openapi("ValidatedTrigger");
 
@@ -92,6 +118,8 @@ export const ProblemSchema = z
     code: z.string(),
     requestId: z.string(),
     issues: z.array(FieldIssueSchema).optional(),
+    currentRevisionId: z.string().uuid().nullable().optional(),
+    currentVersion: z.number().int().positive().nullable().optional(),
   })
   .strict()
   .openapi("Problem", {
@@ -225,7 +253,9 @@ export const TriggerExportSchema = z
     name: z.string(),
     enabled: z.boolean(),
     format: z.enum(["single_run", "legacy_multistep"]),
-    yaml: z.string(),
+    revisionId: z.string().uuid().optional(),
+    version: z.number().int().positive().optional(),
+    yaml: z.string().optional(),
   })
   .strict()
   .openapi("TriggerExport");
@@ -237,9 +267,25 @@ export const WebhookSecretSchema = z
   .openapi("WebhookSecret");
 
 export const TriggerListSchema = z
-  .object({ triggers: z.array(TriggerExportSchema) })
+  .object({
+    triggers: z.array(TriggerExportSchema),
+    total: z.number().int().nonnegative().optional(),
+    nextCursor: z.string().nullable().optional(),
+  })
   .strict()
   .openapi("TriggerList");
+
+export const CredentialIntrospectionSchema = z
+  .object({
+    kind: z.enum(["apiKey", "cliCredential"]),
+    credentialId: z.string(),
+    organizationId: z.string(),
+    scopes: z.array(z.string()),
+  })
+  .strict()
+  .openapi("CredentialIntrospection", {
+    description: "Identity and granted scopes of the authenticated bearer credential.",
+  });
 
 export const ConfigurationResourcesSchema = z
   .object({

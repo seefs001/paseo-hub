@@ -16,30 +16,32 @@ class SnapshotFailure extends Error {}
  * not take existing content away; an initial failure keeps the server's message and reference.
  * Query keys still own identity: another organization or resource starts with its own snapshot.
  */
-export function useSnapshotQuery<T>(options: {
+export function useSnapshotQuery<T, TSelected = T>(options: {
   queryKey: QueryKey;
   queryFn: () => Promise<Result<T>>;
   enabled?: boolean;
-  /** A fixed period, or one decided from the current answer: poll an empty list until it fills. */
-  refetchInterval?: number | ((data: T | undefined) => number | false);
+  /** A fixed period, `false`, or one decided from the current answer: poll an empty list until it fills. */
+  refetchInterval?: number | false | ((data: T | undefined) => number | false);
+  /** Narrow what this consumer subscribes to so unrelated fields do not trigger re-renders. */
+  select?: (data: T) => TSelected;
   /**
    * Keep showing the previous key's answer while the next one loads. For a list whose key is its
    * filters: the rows stay put while a new filter loads instead of flashing back to a skeleton.
    */
   keepPrevious?: boolean;
-}): Snapshot<T> & { refetch: () => void; isFetching: boolean } {
-  const { keepPrevious = false, refetchInterval, ...read } = options;
-  const query = useQuery({
+}): Snapshot<TSelected> & { refetch: () => void; isFetching: boolean } {
+  const { keepPrevious = false, refetchInterval, select, ...read } = options;
+  const query = useQuery<T, Error, TSelected>({
     ...read,
     ...(keepPrevious ? { placeholderData: keepPreviousData } : {}),
+    ...(select === undefined ? {} : { select }),
     ...(refetchInterval === undefined
       ? {}
       : {
           refetchInterval:
-            typeof refetchInterval === "number"
-              ? refetchInterval
-              : (current: { state: { data: T | undefined } }) =>
-                  refetchInterval(current.state.data),
+            typeof refetchInterval === "function"
+              ? (current: { state: { data: T | undefined } }) => refetchInterval(current.state.data)
+              : refetchInterval,
         }),
     queryFn: async () => {
       const result = await read.queryFn();
