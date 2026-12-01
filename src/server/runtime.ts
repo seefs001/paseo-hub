@@ -18,6 +18,7 @@ import type { UsageDashboard } from "../usage/dashboard.js";
 import type { ProviderApplications } from "../provider-applications/index.js";
 import type { DaemonCatalog } from "../daemons/catalog.js";
 import type { DiscordChannelCatalog } from "../triggers/discord/channel-catalog.js";
+import type { OrbitCatalog } from "../triggers/orbit/catalog.js";
 import type { ActivityDashboard } from "../activity/index.js";
 import type { HomeDashboard } from "../home/dashboard.js";
 
@@ -74,6 +75,7 @@ export interface ApplicationRuntime {
   triggerDashboard?: TriggerDashboard | null;
   daemonCatalog?: DaemonCatalog | null;
   discordChannelCatalog?: DiscordChannelCatalog | null;
+  orbitCatalog?: OrbitCatalog | null;
   /** The organization landing: checklist facts and a recent-window overview. */
   homeDashboard?: HomeDashboard | null;
   /** Runs and unmatched events: the organization's activity history. */

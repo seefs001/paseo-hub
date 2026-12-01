@@ -11,6 +11,7 @@ import type {
 } from "../attachments/capabilities.js";
 import type { SlackDeliveryStatus } from "../triggers/slack/source/index.js";
 import type { DiscordChannelSummary } from "./discord/client.js";
+import type { OrbitProjectOptions, OrbitWorkspaceOptions } from "./orbit/client.js";
 
 export interface TriggerProviderResources {
   configurationStoreForProject: (projectId: string) => ProjectConfigurationStore;
@@ -72,6 +73,11 @@ export interface ProviderAttachmentRegistration {
   resolve: AttachmentResolver;
 }
 
+export interface OrbitCatalogProvider {
+  workspaceOptions(workspaceId: string): Promise<OrbitWorkspaceOptions>;
+  projectOptions(workspaceId: string, projectId: string): Promise<OrbitProjectOptions>;
+}
+
 export interface ProviderRegistration {
   configurationSnapshot?: { version: number; callbackOrigin: string };
   connection: ProviderConnectionRegistration;
@@ -85,4 +91,6 @@ export interface ProviderRegistration {
   slackDelivery?: { status(): SlackDeliveryStatus; retry(): Promise<void> };
   /** Lists a connected Discord server's channels, for the trigger form's channel picker. */
   discordChannels?: (guildId: string) => Promise<DiscordChannelSummary[]>;
+  /** Lists a connected Orbit workspace's projects, members, statuses, and labels for the trigger form. */
+  orbitCatalog?: OrbitCatalogProvider;
 }

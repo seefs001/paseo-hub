@@ -6,6 +6,7 @@ import { respondWithFailure } from "../failures/index.js";
 import { getApplication } from "../server/runtime.js";
 import type { TriggerDashboard } from "./dashboard.js";
 import type { DiscordChannelSummary } from "../providers/discord/client.js";
+import type { OrbitProjectOptions, OrbitWorkspaceOptions } from "../providers/orbit/client.js";
 
 const scopeSchema = z.object({ organizationSlug: z.string().trim().min(1).max(100) });
 const saveSchema = scopeSchema.extend({
@@ -56,12 +57,12 @@ export const saveTrigger = createServerFn({ method: "POST" })
     }
   });
 
-const discordChannelsSchema = scopeSchema.extend({
+const connectionCatalogSchema = scopeSchema.extend({
   connectionSlug: z.string().trim().min(1).max(100),
 });
 
 export const discordChannels = createServerFn({ method: "GET" })
-  .validator(discordChannelsSchema)
+  .validator(connectionCatalogSchema)
   .handler(async ({ data }): Promise<Result<DiscordChannelSummary[]>> => {
     try {
       const catalog = (await getApplication()).discordChannelCatalog;
@@ -79,6 +80,59 @@ export const discordChannels = createServerFn({ method: "GET" })
         {
           fallback:
             "Hub couldn't load this Discord server's channels. Check the bot can see the server and retry.",
+        },
+      );
+    }
+  });
+
+export const orbitWorkspaceOptions = createServerFn({ method: "GET" })
+  .validator(connectionCatalogSchema)
+  .handler(async ({ data }): Promise<Result<OrbitWorkspaceOptions>> => {
+    try {
+      const catalog = (await getApplication()).orbitCatalog;
+      if (catalog == null) throw new Error("orbit catalog unavailable");
+      return respondOk(
+        await catalog.readWorkspace(getRequest(), {
+          organizationSlug: data.organizationSlug,
+          connectionSlug: data.connectionSlug,
+        }),
+      );
+    } catch (error) {
+      return respondWithFailure(
+        error,
+        triggerContext("trigger.orbit_workspace_options", data.organizationSlug),
+        {
+          fallback:
+            "Hub couldn't load this Orbit workspace's projects and members. Check the API token has tasks:read and retry.",
+        },
+      );
+    }
+  });
+
+const orbitProjectCatalogSchema = connectionCatalogSchema.extend({
+  projectId: z.string().trim().min(1).max(200),
+});
+
+export const orbitProjectOptions = createServerFn({ method: "GET" })
+  .validator(orbitProjectCatalogSchema)
+  .handler(async ({ data }): Promise<Result<OrbitProjectOptions>> => {
+    try {
+      const catalog = (await getApplication()).orbitCatalog;
+      if (catalog == null) throw new Error("orbit catalog unavailable");
+      return respondOk(
+        await catalog.readProject(getRequest(), {
+          organizationSlug: data.organizationSlug,
+          connectionSlug: data.connectionSlug,
+          projectId: data.projectId,
+        }),
+      );
+    } catch (error) {
+      return respondWithFailure(
+        error,
+        triggerContext("trigger.orbit_project_options", data.organizationSlug),
+        {
+          fallback:
+            "Hub couldn't load this Orbit project's statuses and labels. Check the API token can access this project and retry.",
         },
       );
     }

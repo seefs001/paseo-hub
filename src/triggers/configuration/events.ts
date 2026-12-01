@@ -1,5 +1,5 @@
 /** The YAML filter keys the form knows how to qualify. */
-export type QualifierKey = "label";
+export type QualifierKey = "label" | "project";
 
 /** Draft values for the qualifiers declared by the selected event. */
 export type QualifierValues = Partial<Record<QualifierKey, string>>;
@@ -48,6 +48,22 @@ const ADDED_LABEL: QualifierDefinition = {
   description:
     "Match the label added by this event, not labels already on the issue or pull request",
   required: true,
+};
+
+const ORBIT_REQUIRED_PROJECT: QualifierDefinition = {
+  key: "project",
+  kind: "string",
+  label: "Project",
+  description: "Orbit project whose tasks start a run",
+  required: true,
+};
+
+const ORBIT_OPTIONAL_PROJECT: QualifierDefinition = {
+  key: "project",
+  kind: "string",
+  label: "Project",
+  description: "Limit to one Orbit project, or leave unset for every project in the workspace",
+  required: false,
 };
 
 function event(
@@ -113,8 +129,12 @@ const EVENTS = {
   "linear.issue_entered_scope": event("linear", "Linear issue entered scope"),
   "linear.issue_assigned": event("linear", "Linear issue assigned"),
   "linear.comment_created": event("linear", "Linear comment created"),
-  "orbit.task_entered_scope": event("orbit", "Orbit task entered scope"),
-  "orbit.task_assigned": event("orbit", "Orbit task assigned"),
+  "orbit.task_entered_scope": event("orbit", "Orbit task entered scope", {
+    qualifiers: [ORBIT_REQUIRED_PROJECT],
+  }),
+  "orbit.task_assigned": event("orbit", "Orbit task assigned", {
+    qualifiers: [ORBIT_OPTIONAL_PROJECT],
+  }),
   "orbit.mention": event("orbit", "Orbit chat mention"),
 };
 

@@ -30,6 +30,7 @@ import { TriggerDashboard } from "./triggers/dashboard.js";
 import type { ProviderApplications } from "./provider-applications/index.js";
 import { DaemonCatalog } from "./daemons/catalog.js";
 import { DiscordChannelCatalog } from "./triggers/discord/channel-catalog.js";
+import { OrbitCatalog } from "./triggers/orbit/catalog.js";
 import { ActivityDashboard } from "./activity/index.js";
 import { HomeDashboard } from "./home/dashboard.js";
 import type { ProviderConnectionRegistration } from "./providers/registration.js";
@@ -146,6 +147,7 @@ async function createOwnedApplicationRuntime(
     triggerDashboard: triggerDashboardFor(options, application.hub),
     daemonCatalog: daemonCatalogFor(options, application.hub),
     discordChannelCatalog: discordChannelCatalogFor(options, registrations),
+    orbitCatalog: orbitCatalogFor(options, registrations),
     homeDashboard: homeDashboardFor(options, connections),
     activityDashboard: activityDashboardFor(options),
     ...entitlementSurfaces(options),
@@ -404,6 +406,17 @@ function discordChannelCatalogFor(
   )?.discordChannels;
   if (options.database === null || options.auth === null || list === undefined) return null;
   return new DiscordChannelCatalog(options.database, options.auth, list);
+}
+
+function orbitCatalogFor(
+  options: ApplicationCompositionOptions,
+  registrations: readonly ProviderRegistration[],
+): OrbitCatalog | null {
+  const provider = registrations.find(
+    ({ orbitCatalog }) => orbitCatalog !== undefined,
+  )?.orbitCatalog;
+  if (options.database === null || options.auth === null || provider === undefined) return null;
+  return new OrbitCatalog(options.database, options.auth, provider);
 }
 
 function providerApplicationsFor(

@@ -795,9 +795,16 @@ function TriggerForm({
                     empty="No connections found"
                     onChange={(option) => {
                       if (option.value === form.connection) return;
-                      // Channel IDs belong to one Discord server; another connection's are noise.
-                      const { channels: _channels, ...rest } = form;
-                      onChange({ ...rest, connection: option.value });
+                      // Channel IDs and Orbit workspace/project IDs belong to one connection; another connection's are noise.
+                      const {
+                        channels: _channels,
+                        assignees: _assignees,
+                        states: _states,
+                        labels: _labels,
+                        ...rest
+                      } = form;
+                      const { project: _project, ...qualifiers } = rest.qualifiers;
+                      onChange({ ...rest, qualifiers, connection: option.value });
                     }}
                   />
                 )}

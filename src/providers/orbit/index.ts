@@ -133,6 +133,26 @@ export function createOrbitRegistration(
     sources,
     outputs: buildOrbitOutputs(api, choices),
     requests,
+    ...(api === undefined
+      ? {}
+      : {
+          orbitCatalog: {
+            workspaceOptions: async (workspaceId: string) => {
+              const [projects, members] = await Promise.all([
+                api.listProjects({ workspaceId }),
+                api.listMembers({ workspaceId }),
+              ]);
+              return { projects, members };
+            },
+            projectOptions: async (workspaceId: string, projectId: string) => {
+              const [statuses, labels] = await Promise.all([
+                api.listProjectStatuses({ workspaceId, projectId }),
+                api.listProjectLabels({ workspaceId, projectId }),
+              ]);
+              return { statuses, labels };
+            },
+          },
+        }),
   };
 }
 

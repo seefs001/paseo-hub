@@ -83,6 +83,41 @@ const OrbitCommentListResponseSchema = z.object({
   next_cursor: z.string().nullable().optional(),
 });
 
+const OrbitProjectSummarySchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  key: z.string().min(1).nullable().optional(),
+});
+
+const OrbitMemberSummarySchema = z.object({
+  user_id: z.string().min(1),
+  display_name: z.string().nullable().optional(),
+});
+
+const OrbitStatusSummarySchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  category: z.string().min(1).nullable().optional(),
+  position: z.number().optional(),
+});
+
+const OrbitLabelSummarySchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+});
+
+function paginatedListSchema<T extends z.ZodTypeAny>(itemSchema: T) {
+  return z.object({
+    items: z.array(itemSchema),
+    next_cursor: z.string().nullable().optional(),
+  });
+}
+
+const OrbitProjectListResponseSchema = paginatedListSchema(OrbitProjectSummarySchema);
+const OrbitMemberListResponseSchema = paginatedListSchema(OrbitMemberSummarySchema);
+const OrbitStatusListResponseSchema = paginatedListSchema(OrbitStatusSummarySchema);
+const OrbitLabelListResponseSchema = paginatedListSchema(OrbitLabelSummarySchema);
+
 const OrbitChatMessagesResponseSchema = z.object({
   ok: z.literal(true),
   messages: z.array(
@@ -114,6 +149,39 @@ export interface VerifiedOrbitWorkspace {
   scopes: string[];
   tokenExpiresAt: Date | null;
   chatWebhook: ParsedOrbitChatWebhookUrl | null;
+}
+
+export interface OrbitProjectSummary {
+  id: string;
+  name: string;
+  key: string | null;
+}
+
+export interface OrbitMemberSummary {
+  id: string;
+  name: string;
+}
+
+export interface OrbitStatusSummary {
+  id: string;
+  name: string;
+  category: string | null;
+  position: number;
+}
+
+export interface OrbitLabelSummary {
+  id: string;
+  name: string;
+}
+
+export interface OrbitWorkspaceOptions {
+  projects: OrbitProjectSummary[];
+  members: OrbitMemberSummary[];
+}
+
+export interface OrbitProjectOptions {
+  statuses: OrbitStatusSummary[];
+  labels: OrbitLabelSummary[];
 }
 
 export interface OrbitTaskDetails {
@@ -170,6 +238,16 @@ export interface OrbitChatButton {
 }
 
 export interface OrbitApiClient {
+  listProjects(input: { workspaceId: string }): Promise<OrbitProjectSummary[]>;
+  listMembers(input: { workspaceId: string }): Promise<OrbitMemberSummary[]>;
+  listProjectStatuses(input: {
+    workspaceId: string;
+    projectId: string;
+  }): Promise<OrbitStatusSummary[]>;
+  listProjectLabels(input: {
+    workspaceId: string;
+    projectId: string;
+  }): Promise<OrbitLabelSummary[]>;
   readTask(input: { workspaceId: string; taskId: string }): Promise<OrbitTaskDetails | undefined>;
   readTaskComments(input: {
     workspaceId: string;
@@ -397,7 +475,106 @@ export function createOrbitApiClient(options: {
     return connection;
   };
 
+  const listPaginated = async <T>(
+    connection: OrbitConnectionRecord,
+    path: string,
+    label: string,
+    schema: z.ZodType<{ items: T[]; next_cursor?: string | null | undefined }>,
+  ): Promise<T[]> => {
+    const items: T[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < 10; page += 1) {
+      const url = new URL(path, connection.baseUrl);
+      url.searchParams.set("limit", "100");
+      if (cursor !== null) url.searchParams.set("cursor", cursor);
+      const response = await request(url, {
+        headers: {
+          authorization: `Bearer ${connection.apiToken}`,
+          accept: "application/json",
+        },
+        signal: AbortSignal.timeout(ORBIT_API_TIMEOUT_MS),
+      });
+      if (!response.ok) throw new Error(`Orbit ${label} HTTP ${response.status}`);
+      const parsed = schema.parse(await response.json());
+      items.push(...parsed.items);
+      cursor = parsed.next_cursor ?? null;
+      if (cursor === null) break;
+    }
+    return items;
+  };
+
   return {
+    async listProjects(input) {
+      const connection = await requireConnection(input.workspaceId);
+      const items = await listPaginated(
+        connection,
+        `/api/public/v1/workspaces/${encodeURIComponent(connection.workspaceId)}/projects`,
+        "list projects",
+        OrbitProjectListResponseSchema,
+      );
+      const projects = new Map<string, OrbitProjectSummary>();
+      for (const item of items) {
+        projects.set(item.id, { id: item.id, name: item.name, key: item.key ?? null });
+      }
+      return [...projects.values()].sort((left, right) => left.name.localeCompare(right.name));
+    },
+
+    async listMembers(input) {
+      const connection = await requireConnection(input.workspaceId);
+      const items = await listPaginated(
+        connection,
+        `/api/public/v1/workspaces/${encodeURIComponent(connection.workspaceId)}/members`,
+        "list members",
+        OrbitMemberListResponseSchema,
+      );
+      const members = new Map<string, OrbitMemberSummary>();
+      for (const item of items) {
+        const displayName = item.display_name?.trim();
+        members.set(item.user_id, {
+          id: item.user_id,
+          name: displayName && displayName.length > 0 ? displayName : item.user_id,
+        });
+      }
+      return [...members.values()].sort((left, right) => left.name.localeCompare(right.name));
+    },
+
+    async listProjectStatuses(input) {
+      const connection = await requireConnection(input.workspaceId);
+      const items = await listPaginated(
+        connection,
+        `/api/public/v1/workspaces/${encodeURIComponent(connection.workspaceId)}/projects/${encodeURIComponent(input.projectId)}/statuses`,
+        "list project statuses",
+        OrbitStatusListResponseSchema,
+      );
+      const statuses = new Map<string, OrbitStatusSummary>();
+      for (const item of items) {
+        statuses.set(item.id, {
+          id: item.id,
+          name: item.name,
+          category: item.category ?? null,
+          position: item.position ?? Number.MAX_SAFE_INTEGER,
+        });
+      }
+      return [...statuses.values()].sort(
+        (left, right) => left.position - right.position || left.name.localeCompare(right.name),
+      );
+    },
+
+    async listProjectLabels(input) {
+      const connection = await requireConnection(input.workspaceId);
+      const items = await listPaginated(
+        connection,
+        `/api/public/v1/workspaces/${encodeURIComponent(connection.workspaceId)}/projects/${encodeURIComponent(input.projectId)}/labels`,
+        "list project labels",
+        OrbitLabelListResponseSchema,
+      );
+      const labels = new Map<string, OrbitLabelSummary>();
+      for (const item of items) {
+        labels.set(item.id, { id: item.id, name: item.name });
+      }
+      return [...labels.values()].sort((left, right) => left.name.localeCompare(right.name));
+    },
+
     async readTask(input) {
       const connection = await requireConnection(input.workspaceId);
       const response = await request(

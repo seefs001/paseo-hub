@@ -25,6 +25,14 @@ import {
   readChatFilters,
   type ChatFormFilters,
 } from "./chat-filters.js";
+import {
+  authoredOrbitTaskFilters,
+  carriedOrbitTaskFilters,
+  isOrbitTaskFormEvent,
+  ORBIT_TASK_FILTER_KEYS,
+  readOrbitTaskFilters,
+  type OrbitTaskFormFilters,
+} from "./orbit-task-filters.js";
 
 import {
   defaultAudience,
@@ -47,7 +55,7 @@ export interface IntegrationToolFormValue {
   channels: string;
 }
 
-export interface TriggerFormValue extends ChatFormFilters {
+export interface TriggerFormValue extends ChatFormFilters, OrbitTaskFormFilters {
   name: string;
   enabled: boolean;
   event: EditorEvent;
@@ -193,6 +201,7 @@ function toFormValue(
     ...audience,
     qualifiers: readQualifiers(event, definition.filters),
     ...readChatFilters(event, definition.filters),
+    ...readOrbitTaskFilters(event, definition.filters),
     recurrence: definition.recurrence ?? DEFAULT_RECURRENCE,
     daemon: trigger.run.target.daemon,
     cwd: trigger.run.target.cwd,
@@ -281,6 +290,12 @@ export function patchTriggerYaml(yaml: string, value: TriggerFormValue): string 
     const chat = authoredChatFilters(value.event, value);
     for (const key of CHAT_FILTER_KEYS) {
       setOptional(document, ["on", value.event, "filters", key], chat[key]);
+    }
+  }
+  if (isOrbitTaskFormEvent(value.event) || isOrbitTaskFormEvent(previousEvent)) {
+    const orbitTask = authoredOrbitTaskFilters(value.event, value);
+    for (const key of ORBIT_TASK_FILTER_KEYS) {
+      setOptional(document, ["on", value.event, "filters", key], orbitTask[key]);
     }
   }
 
@@ -393,6 +408,7 @@ function formEventDefinition(value: TriggerFormValue): TriggerDocument["on"][str
       ...authoredAudience(value),
       ...authoredQualifiers(value),
       ...authoredChatFilters(value.event, value),
+      ...authoredOrbitTaskFilters(value.event, value),
     },
   };
 }
@@ -759,10 +775,19 @@ export function changeTriggerEvent(value: TriggerFormValue, event: EditorEvent):
       }
     }
   }
-  const { channels: _channels, threadMessages: _threadMessages, emojis: _emojis, ...rest } = value;
+  const {
+    channels: _channels,
+    threadMessages: _threadMessages,
+    emojis: _emojis,
+    assignees: _assignees,
+    states: _states,
+    labels: _labels,
+    ...rest
+  } = value;
   return {
     ...rest,
     ...carriedChatFilters(value.event, event, value),
+    ...carriedOrbitTaskFilters(value.event, event, value),
     event,
     qualifiers,
     connection: sameProvider ? value.connection : "",
@@ -801,8 +826,8 @@ function readQualifiers(
 function authoredQualifiers(value: TriggerFormValue): QualifierValues {
   const filters: QualifierValues = {};
   for (const qualifier of eventDefinition(value.event).qualifiers) {
-    const selection = value.qualifiers[qualifier.key];
-    if (selection !== undefined) filters[qualifier.key] = selection.trim();
+    const selection = value.qualifiers[qualifier.key]?.trim();
+    if (selection !== undefined && selection.length > 0) filters[qualifier.key] = selection;
   }
   return filters;
 }

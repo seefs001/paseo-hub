@@ -485,6 +485,28 @@ export class DynamicProviderRuntime implements ProviderRuntimeOwner {
             },
           }
         : {}),
+      ...(provider === "orbit"
+        ? {
+            orbitCatalog: {
+              workspaceOptions: (workspaceId: string) => {
+                const active = slot.active;
+                const catalog = active?.registration.orbitCatalog;
+                if (active === undefined || catalog === undefined) {
+                  throw unavailable("orbit_catalog_unavailable");
+                }
+                return this.withLease(active, () => catalog.workspaceOptions(workspaceId));
+              },
+              projectOptions: (workspaceId: string, projectId: string) => {
+                const active = slot.active;
+                const catalog = active?.registration.orbitCatalog;
+                if (active === undefined || catalog === undefined) {
+                  throw unavailable("orbit_catalog_unavailable");
+                }
+                return this.withLease(active, () => catalog.projectOptions(workspaceId, projectId));
+              },
+            },
+          }
+        : {}),
       ...(provider === "slack" || provider === "discord" || provider === "telegram"
         ? {
             attachment: {

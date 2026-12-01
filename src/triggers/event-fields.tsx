@@ -2,7 +2,7 @@
 import { useServerFn } from "@tanstack/react-start";
 import { useMemo } from "react";
 
-import { MultiCombobox, type ComboboxOption } from "../components/app/combobox.js";
+import { Combobox, MultiCombobox, type ComboboxOption } from "../components/app/combobox.js";
 import { FailureAlert } from "../components/app/failure-alert.js";
 import { CheckboxField } from "../components/app/checkbox-field.js";
 import { FormField } from "../components/app/form-field.js";
@@ -14,11 +14,23 @@ import {
   isChatFormEvent,
   isReactionEvent,
 } from "./configuration/chat-filters.js";
+import { isOrbitTaskFormEvent } from "./configuration/orbit-task-filters.js";
 import type { DiscordChannelSummary } from "../providers/discord/client.js";
-import { discordChannels } from "./functions.js";
+import type {
+  OrbitLabelSummary,
+  OrbitMemberSummary,
+  OrbitProjectSummary,
+  OrbitStatusSummary,
+} from "../providers/orbit/client.js";
+import { discordChannels, orbitProjectOptions, orbitWorkspaceOptions } from "./functions.js";
 import { ScheduleFields } from "./schedule/fields.js";
 
-const EVERY_CHANNEL: readonly string[] = [];
+const EMPTY_LIST: readonly string[] = [];
+const ANY_ORBIT_PROJECT_OPTION: ComboboxOption = {
+  value: "",
+  label: "Any project",
+  detail: "Listen across every project in this workspace",
+};
 
 /** Source-specific controls live behind the event form boundary. */
 export function EventFields({
@@ -32,8 +44,15 @@ export function EventFields({
   errors: TriggerFieldErrors;
   onChange: (value: TriggerFormValue) => void;
 }) {
-  const updateQualifier = (key: QualifierKey, next: string) =>
+  const updateQualifier = (key: QualifierKey, next: string) => {
+    if (next === "") {
+      const { [key]: _removed, ...rest } = value.qualifiers;
+      onChange({ ...value, qualifiers: rest });
+      return;
+    }
     onChange({ ...value, qualifiers: { ...value.qualifiers, [key]: next } });
+  };
+  const orbitTask = isOrbitTaskFormEvent(value.event);
   return (
     <>
       <ScheduleFields
@@ -67,7 +86,7 @@ export function EventFields({
         <DiscordChannelField
           organizationSlug={organizationSlug}
           connection={value.connection}
-          channels={value.channels ?? EVERY_CHANNEL}
+          channels={value.channels ?? EMPTY_LIST}
           onChange={(channels) => {
             const { channels: _previous, ...rest } = value;
             onChange(channels.length === 0 ? rest : { ...rest, channels });
@@ -90,7 +109,16 @@ export function EventFields({
           }}
         />
       ) : null}
+      {orbitTask ? (
+        <OrbitTaskFields
+          organizationSlug={organizationSlug}
+          value={value}
+          errors={errors}
+          onChange={onChange}
+        />
+      ) : null}
       {eventDefinition(value.event).qualifiers.map((qualifier) => {
+        if (orbitTask && qualifier.key === "project") return null;
         const error = errors[`qualifiers.${qualifier.key}`];
         return (
           <FormField
@@ -181,6 +209,258 @@ function DiscordChannelField({
           error={query.error}
           fallback="Hub couldn't load this Discord server's channels."
           onRetry={query.refetch}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function orbitProjectOption(project: OrbitProjectSummary): ComboboxOption {
+  const label = project.key === null ? project.name : `${project.name} (${project.key})`;
+  return {
+    value: project.id,
+    label,
+    identifier: project.id,
+    keywords:
+      project.key === null ? [project.name, project.id] : [project.name, project.key, project.id],
+  };
+}
+
+function orbitMemberOption(member: OrbitMemberSummary): ComboboxOption {
+  return {
+    value: member.id,
+    label: member.name,
+    identifier: member.id,
+    keywords: [member.name, member.id],
+  };
+}
+
+function orbitStatusOption(status: OrbitStatusSummary): ComboboxOption {
+  const category = formatOrbitStatusCategory(status.category);
+  return {
+    value: status.id,
+    label: status.name,
+    ...(category === undefined ? {} : { detail: category }),
+    identifier: status.id,
+    keywords:
+      category === undefined ? [status.name, status.id] : [status.name, category, status.id],
+  };
+}
+
+function orbitLabelOption(label: OrbitLabelSummary): ComboboxOption {
+  return {
+    value: label.id,
+    label: label.name,
+    identifier: label.id,
+    keywords: [label.name, label.id],
+  };
+}
+
+function formatOrbitStatusCategory(category: string | null): string | undefined {
+  if (category === null || category.length === 0) return undefined;
+  return category.charAt(0).toUpperCase() + category.slice(1);
+}
+
+function customOrbitProject(typed: string): ComboboxOption | undefined {
+  const trimmed = typed.trim();
+  if (trimmed.length === 0) return undefined;
+  return { value: trimmed, label: trimmed, detail: "Project ID" };
+}
+
+function orbitProjectPlaceholder(connection: string, required: boolean): string {
+  if (connection === "") return "Select a connection first";
+  return required ? "Select a project" : "Any project";
+}
+
+function orbitProjectFilterPlaceholder(
+  connection: string,
+  projectId: string,
+  readyLabel: string,
+): string {
+  if (connection === "") return "Select a connection first";
+  if (projectId === "") return "Select a project first";
+  return readyLabel;
+}
+
+/** Orbit task scope controls: workspace-level project and assignees, plus project-level states and labels. */
+function OrbitTaskFields({
+  organizationSlug,
+  value,
+  errors,
+  onChange,
+}: {
+  organizationSlug: string;
+  value: TriggerFormValue;
+  errors: TriggerFieldErrors;
+  onChange: (value: TriggerFormValue) => void;
+}) {
+  const connection = value.connection;
+  const projectId = value.qualifiers.project ?? "";
+  const projectQualifier = eventDefinition(value.event).qualifiers.find(
+    (qualifier) => qualifier.key === "project",
+  );
+  const projectRequired = projectQualifier?.required ?? false;
+  const projectError = errors["qualifiers.project"];
+
+  const loadWorkspace = useServerFn(orbitWorkspaceOptions);
+  const workspaceQuery = useSnapshotQuery({
+    queryKey: ["orbit-workspace-options", organizationSlug, connection],
+    enabled: connection !== "",
+    queryFn: () => loadWorkspace({ data: { organizationSlug, connectionSlug: connection } }),
+  });
+
+  const loadProject = useServerFn(orbitProjectOptions);
+  const projectQuery = useSnapshotQuery({
+    queryKey: ["orbit-project-options", organizationSlug, connection, projectId],
+    enabled: connection !== "" && projectId !== "",
+    queryFn: () =>
+      loadProject({ data: { organizationSlug, connectionSlug: connection, projectId } }),
+  });
+
+  const projectOptions = useMemo(() => {
+    const listed = (workspaceQuery.data?.projects ?? []).map(orbitProjectOption);
+    return projectRequired ? listed : [ANY_ORBIT_PROJECT_OPTION, ...listed];
+  }, [workspaceQuery.data?.projects, projectRequired]);
+
+  const memberOptions = useMemo(
+    () => (workspaceQuery.data?.members ?? []).map(orbitMemberOption),
+    [workspaceQuery.data?.members],
+  );
+  const statusOptions = useMemo(
+    () => (projectQuery.data?.statuses ?? []).map(orbitStatusOption),
+    [projectQuery.data?.statuses],
+  );
+  const labelOptions = useMemo(
+    () => (projectQuery.data?.labels ?? []).map(orbitLabelOption),
+    [projectQuery.data?.labels],
+  );
+
+  const updateProject = (nextProjectId: string) => {
+    const { project: _previousProject, ...otherQualifiers } = value.qualifiers;
+    const qualifiers =
+      nextProjectId === "" ? otherQualifiers : { ...otherQualifiers, project: nextProjectId };
+    if (nextProjectId === projectId) {
+      onChange({ ...value, qualifiers });
+      return;
+    }
+    // Status and label IDs belong to one Orbit project; clear them when switching projects.
+    const { states: _states, labels: _labels, ...rest } = value;
+    onChange({ ...rest, qualifiers });
+  };
+
+  const updateTaskList = (key: "assignees" | "states" | "labels", next: string[]) => {
+    const { [key]: _previous, ...rest } = value;
+    onChange(next.length === 0 ? rest : { ...rest, [key]: next });
+  };
+
+  const workspaceLoading = connection !== "" && workspaceQuery.status === "pending";
+  const projectDisabled = connection === "" || projectId === "";
+  const projectLoading = !projectDisabled && projectQuery.status === "pending";
+
+  return (
+    <>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <FormField
+          id="trigger-qualifier-project"
+          label={projectQualifier?.label ?? "Project"}
+          description={projectQualifier?.description ?? "Orbit project whose tasks start a run"}
+          required={projectRequired}
+          {...(projectError === undefined ? {} : { error: projectError })}
+        >
+          {(control) => (
+            <Combobox
+              {...control}
+              value={projectId}
+              options={projectOptions}
+              placeholder={orbitProjectPlaceholder(connection, projectRequired)}
+              searchPlaceholder="Search projects or paste an ID…"
+              empty="No projects found. Paste a project ID to use it."
+              loading={workspaceLoading}
+              required={projectRequired}
+              disabled={connection === ""}
+              custom={customOrbitProject}
+              onChange={(option) => updateProject(option.value)}
+            />
+          )}
+        </FormField>
+        <FormField
+          id="trigger-orbit-assignees"
+          label="Assignees"
+          description={
+            value.event === "orbit.task_assigned"
+              ? "Only assignments to these workspace members start a run. Leave empty for any assignee."
+              : "Only tasks assigned to one of these workspace members match. Leave empty for any assignee."
+          }
+        >
+          {(control) => (
+            <MultiCombobox
+              {...control}
+              values={value.assignees ?? EMPTY_LIST}
+              options={memberOptions}
+              placeholder={connection === "" ? "Select a connection first" : "Any assignee"}
+              searchPlaceholder="Search workspace members…"
+              empty="No workspace members found."
+              loading={workspaceLoading}
+              disabled={connection === ""}
+              onChange={(assignees) => updateTaskList("assignees", assignees)}
+            />
+          )}
+        </FormField>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <FormField
+          id="trigger-orbit-states"
+          label="States"
+          description="Only tasks in these workflow statuses match. Leave empty for any status."
+        >
+          {(control) => (
+            <MultiCombobox
+              {...control}
+              values={value.states ?? EMPTY_LIST}
+              options={statusOptions}
+              placeholder={orbitProjectFilterPlaceholder(connection, projectId, "Any status")}
+              searchPlaceholder="Search project statuses…"
+              empty="No statuses found."
+              loading={projectLoading}
+              disabled={projectDisabled}
+              onChange={(states) => updateTaskList("states", states)}
+            />
+          )}
+        </FormField>
+        <FormField
+          id="trigger-orbit-labels"
+          label="Labels"
+          description="Tasks must carry every selected label to match. Leave empty for any label."
+        >
+          {(control) => (
+            <MultiCombobox
+              {...control}
+              values={value.labels ?? EMPTY_LIST}
+              options={labelOptions}
+              placeholder={orbitProjectFilterPlaceholder(connection, projectId, "Any label")}
+              searchPlaceholder="Search project labels…"
+              empty="No labels found."
+              loading={projectLoading}
+              disabled={projectDisabled}
+              onChange={(labels) => updateTaskList("labels", labels)}
+            />
+          )}
+        </FormField>
+      </div>
+      {workspaceQuery.status === "error" ? (
+        <FailureAlert
+          title="Workspace options unavailable"
+          error={workspaceQuery.error}
+          fallback="Hub couldn't load this Orbit workspace's projects and members. You can still paste a project ID above."
+          onRetry={workspaceQuery.refetch}
+        />
+      ) : null}
+      {projectQuery.status === "error" ? (
+        <FailureAlert
+          title="Project statuses and labels unavailable"
+          error={projectQuery.error}
+          fallback="Hub couldn't load statuses and labels for this Orbit project."
+          onRetry={projectQuery.refetch}
         />
       ) : null}
     </>
