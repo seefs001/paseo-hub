@@ -5,7 +5,7 @@ import { discordHttp } from "./discord-http.js";
 import { resolveDiscordMessageThread } from "../discord/message-thread.js";
 import type { Database } from "../db/types.js";
 import { discordLatest, discordPost, discordRead } from "./contracts.js";
-import { discordId, type IntegrationToolGrant } from "./grants.js";
+import { discordId, type ChannelIntegrationToolGrant } from "./grants.js";
 import {
   IntegrationHttpError,
   IntegrationToolError,
@@ -92,7 +92,7 @@ export function createDiscordIntegrationTools(
   database: Database,
   appId: string,
   rest: REST,
-): IntegrationToolHandler {
+): IntegrationToolHandler<"discord"> {
   return async ({ name, organizationId, grant, args }) => {
     const connection = await ownedConnection(
       database,
@@ -126,7 +126,7 @@ export function createDiscordIntegrationTools(
 function scopedDiscord(
   api: ReturnType<typeof discordHttp>,
   guild: string,
-  grant: IntegrationToolGrant,
+  grant: ChannelIntegrationToolGrant,
   deadline: AbortSignal,
 ) {
   function messageUrl(channel: string, message: string) {

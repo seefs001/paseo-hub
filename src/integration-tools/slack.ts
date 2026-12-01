@@ -22,7 +22,7 @@ export function createSlackIntegrationTools(
   database: Database,
   appId: string,
   request: typeof fetch = fetch,
-): IntegrationToolHandler {
+): IntegrationToolHandler<"slack"> {
   return async ({ name, organizationId, grant, args }) => {
     const connection = await ownedConnection(
       database,

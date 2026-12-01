@@ -21,6 +21,7 @@ import {
   replyWithFilesOutputTool,
 } from "../../execution-capabilities/outputs.js";
 import { reportFailure, type FailureKind } from "../../failures/index.js";
+import { createOrbitIntegrationTools } from "../../integration-tools/index.js";
 import { createOrbitTriggerProvider } from "../../triggers/orbit/provider.js";
 import { createOrbitReplyExecutor } from "../../triggers/orbit/reply.js";
 import {
@@ -132,6 +133,9 @@ export function createOrbitRegistration(
     ],
     sources,
     outputs: buildOrbitOutputs(api, choices),
+    integrationTools: {
+      orbit: createOrbitIntegrationTools(database, providerApplicationId, options.fetch),
+    },
     requests,
     ...(api === undefined
       ? {}

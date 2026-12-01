@@ -8,11 +8,13 @@ import { ContinuationSchema } from "../continuation.js";
 import { isAlias, isNode, parseDocument, stringify, visit, type Document } from "yaml";
 import { z } from "zod";
 import {
-  integrationProviders,
+  channelIntegrationProviders,
   IntegrationToolGrantsSchema,
+  type ChannelIntegrationProvider,
   type IntegrationAction,
   type IntegrationProvider,
   type IntegrationToolGrants,
+  type OrbitIntegrationAction,
 } from "../../integration-tools/grants.js";
 import { IDENTIFIER, TriggerDocumentSchema, type TriggerDocument } from "./schema.js";
 import {
@@ -55,6 +57,18 @@ export interface IntegrationToolFormValue {
   channels: string;
 }
 
+export interface OrbitToolFormValue {
+  connection: string;
+  actions: OrbitIntegrationAction[];
+  projects: string[];
+}
+
+export interface TriggerToolsFormValue {
+  slack?: IntegrationToolFormValue;
+  discord?: IntegrationToolFormValue;
+  orbit?: OrbitToolFormValue;
+}
+
 export interface TriggerFormValue extends ChatFormFilters, OrbitTaskFormFilters {
   name: string;
   enabled: boolean;
@@ -86,7 +100,7 @@ export interface TriggerFormValue extends ChatFormFilters, OrbitTaskFormFilters 
   githubRepositories: string;
   githubPermissions: string;
   githubDuration: string;
-  tools: Partial<Record<IntegrationProvider, IntegrationToolFormValue>>;
+  tools: TriggerToolsFormValue;
   prompt: string;
 }
 
@@ -223,14 +237,7 @@ function toFormValue(
         ? ""
         : JSON.stringify(trigger.run.github.permissions, null, 2),
     githubDuration: trigger.run.github?.duration ?? "",
-    tools: Object.fromEntries(
-      integrationProviders.flatMap((provider) => {
-        const grant = trigger.run.tools?.[provider];
-        return grant === undefined
-          ? []
-          : [[provider, { ...grant, channels: grant.channels.join(", ") }]];
-      }),
-    ),
+    tools: readIntegrationToolFormValue(trigger.run.tools),
     prompt: trigger.run.prompt,
   };
 }
@@ -471,18 +478,45 @@ function parsePermissions(value: string): Record<string, "read" | "write" | "adm
   return permissions.data;
 }
 
-function authoredIntegrationToolGrants(value: TriggerFormValue) {
-  const entries = integrationProviders.flatMap(
-    (
-      provider,
-    ): [IntegrationProvider, NonNullable<IntegrationToolGrants[IntegrationProvider]>][] => {
-      const grant = value.tools[provider];
-      return grant === undefined
-        ? []
-        : [[provider, { ...grant, channels: commaSeparated(grant.channels) }]];
-    },
-  );
-  return entries.length === 0 ? undefined : Object.fromEntries(entries);
+function readIntegrationToolFormValue(
+  tools: TriggerDocument["run"]["tools"],
+): TriggerToolsFormValue {
+  const result: TriggerToolsFormValue = {};
+  for (const provider of channelIntegrationProviders) {
+    const grant = tools?.[provider];
+    if (grant !== undefined) {
+      result[provider] = { ...grant, channels: grant.channels.join(", ") };
+    }
+  }
+  if (tools?.orbit !== undefined) {
+    result.orbit = {
+      connection: tools.orbit.connection,
+      actions: [...tools.orbit.actions],
+      projects: [...(tools.orbit.projects ?? [])],
+    };
+  }
+  return result;
+}
+
+function authoredIntegrationToolGrants(value: TriggerFormValue): IntegrationToolGrants | undefined {
+  const grants: IntegrationToolGrants = {};
+  for (const provider of channelIntegrationProviders) {
+    const grant = value.tools[provider];
+    if (grant !== undefined) {
+      grants[provider] = { ...grant, channels: commaSeparated(grant.channels) };
+    }
+  }
+  if (value.tools.orbit !== undefined) {
+    const projects = [
+      ...new Set(value.tools.orbit.projects.map((entry) => entry.trim()).filter(Boolean)),
+    ];
+    grants.orbit = {
+      connection: value.tools.orbit.connection,
+      actions: value.tools.orbit.actions,
+      ...(projects.length === 0 ? {} : { projects }),
+    };
+  }
+  return Object.keys(grants).length === 0 ? undefined : grants;
 }
 
 function integrationToolGrants(value: TriggerFormValue): IntegrationToolGrants | undefined {
@@ -500,7 +534,7 @@ function patchIntegrationToolGrants(
     deleteIfPresent(document, ["run", "tools"]);
     return;
   }
-  for (const provider of integrationProviders) {
+  for (const provider of channelIntegrationProviders) {
     const path = ["run", "tools", provider];
     const existing = before?.[provider];
     const updated = after[provider];
@@ -514,6 +548,20 @@ function patchIntegrationToolGrants(
       }
     }
   }
+  const orbitPath = ["run", "tools", "orbit"];
+  const existingOrbit = before?.orbit;
+  const updatedOrbit = after.orbit;
+  if (updatedOrbit === undefined || existingOrbit === undefined) {
+    setOptional(document, orbitPath, updatedOrbit);
+    return;
+  }
+  if (existingOrbit.connection !== updatedOrbit.connection) {
+    document.setIn([...orbitPath, "connection"], updatedOrbit.connection);
+  }
+  if (JSON.stringify(existingOrbit.actions) !== JSON.stringify(updatedOrbit.actions)) {
+    document.setIn([...orbitPath, "actions"], updatedOrbit.actions);
+  }
+  setOptional(document, [...orbitPath, "projects"], updatedOrbit.projects);
 }
 
 function integrationToolsUseYamlReferences(document: Document): boolean {
@@ -550,6 +598,7 @@ function visibilityUsesYamlReferences(document: Document): boolean {
 const INTEGRATION_TOOL_LABELS: Record<IntegrationProvider, string> = {
   slack: "Slack",
   discord: "Discord",
+  orbit: "Orbit",
 };
 
 function integrationToolErrors(value: TriggerFormValue): TriggerFieldErrors {
@@ -563,7 +612,7 @@ function integrationToolErrors(value: TriggerFormValue): TriggerFieldErrors {
       const key = "tools." + path.slice(0, 2).join(".");
       if (
         field === "connection" &&
-        (provider === "slack" || provider === "discord") &&
+        (provider === "slack" || provider === "discord" || provider === "orbit") &&
         (value.tools[provider]?.connection ?? "").trim() === ""
       ) {
         return [key, `Choose a ${INTEGRATION_TOOL_LABELS[provider]} connection`];
@@ -578,7 +627,8 @@ export type TriggerFieldErrors = Partial<
   Record<
     | keyof TriggerFormValue
     | `qualifiers.${QualifierKey}`
-    | `tools.${IntegrationProvider}.${keyof IntegrationToolFormValue}`,
+    | `tools.${ChannelIntegrationProvider}.${keyof IntegrationToolFormValue}`
+    | `tools.orbit.${keyof OrbitToolFormValue}`,
     string
   >
 >;

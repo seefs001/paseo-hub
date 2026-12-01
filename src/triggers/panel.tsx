@@ -876,6 +876,7 @@ function TriggerForm({
         >
           {waiting === undefined ? (
             <IntegrationAccess
+              organizationSlug={snapshot.organization.slug}
               form={form}
               connections={snapshot.connections}
               errors={errors}

@@ -1,5 +1,5 @@
 import { executionLinkUrl } from "../agent-executions/link.js";
-import { integrationProviders } from "../integration-tools/grants.js";
+import { channelIntegrationProviders } from "../integration-tools/grants.js";
 import { parseConnectionTemplate } from "../config/connection-template.js";
 import { createHash } from "node:crypto";
 import type { Database, AgentExecutionRecord } from "../db/types.js";
@@ -220,11 +220,17 @@ export class AgentSessions {
         );
       }
       const grants = input.intent.tools;
-      if (integrationProviders.some((provider) => grants?.[provider]?.actions.includes("post"))) {
+      const canPostToIntegration =
+        channelIntegrationProviders.some((provider) =>
+          grants?.[provider]?.actions.includes("post"),
+        ) ||
+        grants?.orbit?.actions.includes("write") === true ||
+        grants?.orbit?.actions.includes("post_chat") === true;
+      if (canPostToIntegration) {
         const url = executionLinkUrl(this.publicBaseUrl, execution);
         if (url !== undefined) {
           context.push(
-            `Open in Paseo: ${url}\nWhen sharing a link to this session, use this URL. For Slack use <${url}|Open in Paseo>. For Discord use [Open in Paseo](${url}).`,
+            `Open in Paseo: ${url}\nWhen sharing a link to this session, use this URL. For Slack use <${url}|Open in Paseo>. For Discord or Orbit use [Open in Paseo](${url}).`,
           );
         }
       }

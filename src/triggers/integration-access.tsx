@@ -1,9 +1,11 @@
 /* oxlint-disable eslint-plugin-react-perf/jsx-no-new-function-as-prop, eslint-plugin-react-perf/jsx-no-new-object-as-prop, eslint-plugin-react-perf/jsx-no-new-array-as-prop, eslint-plugin-react-perf/jsx-no-jsx-as-prop -- each integration grant binds its own fields and controls */
+import { useServerFn } from "@tanstack/react-start";
 import { Plus } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 import { CheckboxField } from "../components/app/checkbox-field.js";
-import { Combobox } from "../components/app/combobox.js";
+import { Combobox, MultiCombobox, type ComboboxOption } from "../components/app/combobox.js";
+import { FailureAlert } from "../components/app/failure-alert.js";
 import { FormField } from "../components/app/form-field.js";
 import { TwoLine } from "../components/app/two-line.js";
 import { Button } from "../components/ui/button.js";
@@ -16,17 +18,24 @@ import {
 } from "../components/ui/dropdown-menu.js";
 import { ProviderGlyph } from "../connections/provider-glyph.js";
 import {
+  channelIntegrationProviders,
   integrationActions,
-  integrationProviders,
+  orbitIntegrationActions,
+  type ChannelIntegrationProvider,
   type IntegrationAction,
   type IntegrationProvider,
+  type OrbitIntegrationAction,
 } from "../integration-tools/grants.js";
+import type { OrbitProjectSummary } from "../providers/orbit/client.js";
+import { useSnapshotQuery } from "../queries/index.js";
 import type {
   IntegrationToolFormValue,
+  OrbitToolFormValue,
   TriggerFieldErrors,
   TriggerFormValue,
+  TriggerToolsFormValue,
 } from "./configuration/editor.js";
-import type { TriggerSnapshot } from "./functions.js";
+import { orbitWorkspaceOptions, type TriggerSnapshot } from "./functions.js";
 
 export type IntegrationAccessProvider = "github" | IntegrationProvider;
 
@@ -52,6 +61,11 @@ export const INTEGRATION_ACCESS_PROVIDERS: readonly IntegrationAccessDefinition[
     label: "Discord",
     summary: "Scoped channel tools",
   },
+  {
+    provider: "orbit",
+    label: "Orbit",
+    summary: "Scoped task and chat tools",
+  },
 ];
 
 const EMPTY_TOOL_GRANT: IntegrationToolFormValue = {
@@ -60,11 +74,25 @@ const EMPTY_TOOL_GRANT: IntegrationToolFormValue = {
   channels: "",
 };
 
+const EMPTY_ORBIT_TOOL_GRANT: OrbitToolFormValue = {
+  connection: "",
+  actions: [],
+  projects: [],
+};
+
+const EMPTY_OPTIONS: readonly ComboboxOption[] = [];
+
 const DEFAULT_GITHUB_DURATION = "1h";
 
 const TOOL_ACTION_LABELS: Record<IntegrationAction, string> = {
   read: "Read messages",
   post: "Post messages",
+};
+
+const ORBIT_ACTION_LABELS: Record<OrbitIntegrationAction, string> = {
+  read: "Read tasks",
+  write: "Write tasks",
+  post_chat: "Post chat messages",
 };
 
 /** Integration providers currently added to the trigger form. */
@@ -91,6 +119,19 @@ export function addIntegrationAccess(
       githubEnabled: true,
       githubConnection: form.githubConnection || autoConnection,
       githubDuration: form.githubDuration || DEFAULT_GITHUB_DURATION,
+    };
+  }
+  if (provider === "orbit") {
+    const existing = form.tools.orbit ?? EMPTY_ORBIT_TOOL_GRANT;
+    return {
+      ...form,
+      tools: {
+        ...form.tools,
+        orbit: {
+          ...existing,
+          connection: existing.connection || autoConnection,
+        },
+      },
     };
   }
   const existing = form.tools[provider] ?? EMPTY_TOOL_GRANT;
@@ -121,11 +162,14 @@ export function removeIntegrationAccess(
       githubDuration: "",
     };
   }
-  const nextTools: TriggerFormValue["tools"] = {};
-  for (const key of integrationProviders) {
+  const nextTools: TriggerToolsFormValue = {};
+  for (const key of channelIntegrationProviders) {
     if (key === provider) continue;
     const grant = form.tools[key];
     if (grant !== undefined) nextTools[key] = grant;
+  }
+  if (provider !== "orbit" && form.tools.orbit !== undefined) {
+    nextTools.orbit = form.tools.orbit;
   }
   return { ...form, tools: nextTools };
 }
@@ -139,12 +183,14 @@ function connectionControlId(provider: IntegrationAccessProvider): string {
  * connection. Nothing is granted until the author adds it.
  */
 export function IntegrationAccess({
+  organizationSlug,
   form,
   connections,
   errors,
   disabled = false,
   onChange,
 }: {
+  organizationSlug?: string;
   form: TriggerFormValue;
   connections: TriggerSnapshot["connections"];
   errors: TriggerFieldErrors;
@@ -206,6 +252,7 @@ export function IntegrationAccess({
           {activeProviders.map((definition) => (
             <IntegrationGrantItem
               key={definition.provider}
+              {...(organizationSlug === undefined ? {} : { organizationSlug })}
               definition={definition}
               form={form}
               connections={connections}
@@ -263,6 +310,7 @@ function AddIntegrationMenu({
 }
 
 function IntegrationGrantItem({
+  organizationSlug,
   definition,
   form,
   connections,
@@ -271,6 +319,7 @@ function IntegrationGrantItem({
   onChange,
   onRemove,
 }: {
+  organizationSlug?: string;
   definition: IntegrationAccessDefinition;
   form: TriggerFormValue;
   connections: TriggerSnapshot["connections"];
@@ -310,26 +359,69 @@ function IntegrationGrantItem({
           Remove
         </Button>
       </div>
-      {definition.provider === "github" ? (
-        <GitHubAccessFields
-          form={form}
-          connections={providerConnections}
-          errors={errors}
-          disabled={disabled}
-          onChange={onChange}
-        />
-      ) : (
-        <ChannelToolAccessFields
-          provider={definition.provider}
-          label={definition.label}
-          form={form}
-          connections={providerConnections}
-          errors={errors}
-          disabled={disabled}
-          onChange={onChange}
-        />
-      )}
+      <IntegrationGrantFields
+        {...(organizationSlug === undefined ? {} : { organizationSlug })}
+        definition={definition}
+        form={form}
+        connections={providerConnections}
+        errors={errors}
+        disabled={disabled}
+        onChange={onChange}
+      />
     </section>
+  );
+}
+
+function IntegrationGrantFields({
+  organizationSlug,
+  definition,
+  form,
+  connections,
+  errors,
+  disabled,
+  onChange,
+}: {
+  organizationSlug?: string;
+  definition: IntegrationAccessDefinition;
+  form: TriggerFormValue;
+  connections: TriggerSnapshot["connections"];
+  errors: TriggerFieldErrors;
+  disabled: boolean;
+  onChange: (value: TriggerFormValue) => void;
+}) {
+  if (definition.provider === "github") {
+    return (
+      <GitHubAccessFields
+        form={form}
+        connections={connections}
+        errors={errors}
+        disabled={disabled}
+        onChange={onChange}
+      />
+    );
+  }
+  if (definition.provider === "orbit") {
+    return (
+      <OrbitToolAccessFields
+        {...(organizationSlug === undefined ? {} : { organizationSlug })}
+        form={form}
+        connections={connections}
+        errors={errors}
+        disabled={disabled}
+        onChange={onChange}
+      />
+    );
+  }
+  return (
+    <ChannelToolAccessFields
+      provider={definition.provider}
+      label={definition.label}
+      form={form}
+      connections={connections}
+      errors={errors}
+      disabled={disabled}
+      onChange={onChange}
+    />
   );
 }
 
@@ -444,7 +536,7 @@ function ChannelToolAccessFields({
   disabled,
   onChange,
 }: {
-  provider: IntegrationProvider;
+  provider: ChannelIntegrationProvider;
   label: string;
   form: TriggerFormValue;
   connections: TriggerSnapshot["connections"];
@@ -536,5 +628,229 @@ function ChannelToolAccessFields({
         )}
       </fieldset>
     </div>
+  );
+}
+
+function orbitProjectOption(project: OrbitProjectSummary): ComboboxOption {
+  const label = project.key === null ? project.name : `${project.name} (${project.key})`;
+  return {
+    value: project.id,
+    label,
+    identifier: project.id,
+    keywords:
+      project.key === null ? [project.name, project.id] : [project.name, project.key, project.id],
+  };
+}
+
+function OrbitToolAccessFields({
+  organizationSlug,
+  form,
+  connections,
+  errors,
+  disabled,
+  onChange,
+}: {
+  organizationSlug?: string;
+  form: TriggerFormValue;
+  connections: TriggerSnapshot["connections"];
+  errors: TriggerFieldErrors;
+  disabled: boolean;
+  onChange: (value: TriggerFormValue) => void;
+}) {
+  const value = form.tools.orbit ?? EMPTY_ORBIT_TOOL_GRANT;
+  const id = "trigger-tools-orbit";
+  const options = connections.map(({ label: connectionLabel, slug }) => ({
+    label: connectionLabel,
+    value: slug,
+  }));
+  const update = (patch: Partial<OrbitToolFormValue>) =>
+    onChange({ ...form, tools: { ...form.tools, orbit: { ...value, ...patch } } });
+  const connectionError = errors["tools.orbit.connection"];
+  const projectsError = errors["tools.orbit.projects"];
+  const actionsError = errors["tools.orbit.actions"];
+  const projectsRequired = value.actions.includes("read") || value.actions.includes("write");
+  const connectionDescription = connectionFieldDescription(
+    "Orbit",
+    connections.length,
+    value.connection,
+  );
+  return (
+    <div className="grid gap-4">
+      <div className="grid gap-4 md:grid-cols-2">
+        <FormField
+          id={id}
+          label="Connection"
+          required
+          {...(connectionDescription === undefined ? {} : { description: connectionDescription })}
+          {...(connectionError === undefined ? {} : { error: connectionError })}
+        >
+          {(control) => (
+            <Combobox
+              {...control}
+              required
+              disabled={disabled}
+              value={value.connection}
+              options={options}
+              placeholder="Select an Orbit connection"
+              empty="No Orbit connections found"
+              onChange={(option) => {
+                if (option.value === value.connection) return;
+                update({ connection: option.value, projects: [] });
+              }}
+            />
+          )}
+        </FormField>
+        {organizationSlug === undefined ? (
+          <OrbitToolProjectsControl
+            id={`${id}-projects`}
+            connection={value.connection}
+            projects={value.projects}
+            options={EMPTY_OPTIONS}
+            loading={false}
+            required={projectsRequired}
+            disabled={disabled}
+            {...(projectsError === undefined ? {} : { error: projectsError })}
+            onChange={(projects) => update({ projects })}
+          />
+        ) : (
+          <LiveOrbitToolProjectsField
+            id={`${id}-projects`}
+            organizationSlug={organizationSlug}
+            connection={value.connection}
+            projects={value.projects}
+            required={projectsRequired}
+            disabled={disabled}
+            {...(projectsError === undefined ? {} : { error: projectsError })}
+            onChange={(projects) => update({ projects })}
+          />
+        )}
+      </div>
+      <fieldset className="min-w-0">
+        <legend className="mb-2 text-sm text-foreground">Permissions</legend>
+        <div className="flex flex-wrap gap-x-6 gap-y-2">
+          {orbitIntegrationActions.map((action) => (
+            <CheckboxField
+              key={action}
+              id={`${id}-${action}`}
+              label={ORBIT_ACTION_LABELS[action]}
+              checked={value.actions.includes(action)}
+              disabled={disabled}
+              onChange={(checked) =>
+                update({
+                  actions: checked
+                    ? [...value.actions, action]
+                    : value.actions.filter((item) => item !== action),
+                })
+              }
+            />
+          ))}
+        </div>
+        {actionsError === undefined ? null : (
+          <p role="alert" className="mt-2 text-sm text-destructive">
+            Select at least one permission
+          </p>
+        )}
+      </fieldset>
+    </div>
+  );
+}
+
+function LiveOrbitToolProjectsField({
+  id,
+  organizationSlug,
+  connection,
+  projects,
+  required,
+  disabled,
+  error,
+  onChange,
+}: {
+  id: string;
+  organizationSlug: string;
+  connection: string;
+  projects: readonly string[];
+  required: boolean;
+  disabled: boolean;
+  error?: string;
+  onChange: (projects: string[]) => void;
+}) {
+  const loadWorkspace = useServerFn(orbitWorkspaceOptions);
+  const query = useSnapshotQuery({
+    queryKey: ["orbit-workspace-options", organizationSlug, connection],
+    enabled: connection !== "",
+    queryFn: () => loadWorkspace({ data: { organizationSlug, connectionSlug: connection } }),
+  });
+  const options = useMemo(
+    () => (query.data?.projects ?? []).map(orbitProjectOption),
+    [query.data?.projects],
+  );
+  return (
+    <div className="grid gap-3">
+      <OrbitToolProjectsControl
+        id={id}
+        connection={connection}
+        projects={projects}
+        options={options}
+        loading={connection !== "" && query.status === "pending"}
+        required={required}
+        disabled={disabled}
+        {...(error === undefined ? {} : { error })}
+        onChange={onChange}
+      />
+      {query.status === "error" ? (
+        <FailureAlert
+          title="Projects unavailable"
+          error={query.error}
+          fallback="Hub couldn't load this Orbit workspace's projects."
+          onRetry={query.refetch}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function OrbitToolProjectsControl({
+  id,
+  connection,
+  projects,
+  options,
+  loading,
+  required,
+  disabled,
+  error,
+  onChange,
+}: {
+  id: string;
+  connection: string;
+  projects: readonly string[];
+  options: readonly ComboboxOption[];
+  loading: boolean;
+  required: boolean;
+  disabled: boolean;
+  error?: string;
+  onChange: (projects: string[]) => void;
+}) {
+  return (
+    <FormField
+      id={id}
+      label="Projects"
+      description="Orbit projects this run may read or update. Required for task permissions; leave empty for chat only."
+      required={required}
+      {...(error === undefined ? {} : { error })}
+    >
+      {(control) => (
+        <MultiCombobox
+          {...control}
+          values={projects}
+          options={options}
+          placeholder={connection === "" ? "Select a connection first" : "Select projects"}
+          searchPlaceholder="Search projects…"
+          empty="No projects found."
+          loading={loading}
+          disabled={disabled || connection === ""}
+          onChange={onChange}
+        />
+      )}
+    </FormField>
   );
 }

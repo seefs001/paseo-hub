@@ -1,6 +1,11 @@
 import { z } from "zod";
 import type { Database, OrganizationConnectionUsage } from "../db/types.js";
-import type { IntegrationProvider, IntegrationToolGrant } from "./grants.js";
+import type {
+  ChannelIntegrationToolGrant,
+  IntegrationProvider,
+  IntegrationToolGrantFor,
+  OrbitIntegrationToolGrant,
+} from "./grants.js";
 
 export class IntegrationToolError extends Error {}
 
@@ -15,14 +20,16 @@ export class IntegrationHttpError extends IntegrationToolError {
   }
 }
 
-export interface IntegrationToolCall {
+export interface IntegrationToolCall<P extends IntegrationProvider = IntegrationProvider> {
   name: string;
   organizationId: string;
-  grant: IntegrationToolGrant;
+  grant: IntegrationToolGrantFor<P>;
   args: Record<string, unknown>;
 }
 
-export type IntegrationToolHandler = (call: IntegrationToolCall) => Promise<unknown>;
+export type IntegrationToolHandler<P extends IntegrationProvider = IntegrationProvider> = (
+  call: IntegrationToolCall<P>,
+) => Promise<unknown>;
 
 export async function ownedConnection<P extends IntegrationProvider>(
   database: Database,
@@ -30,9 +37,10 @@ export async function ownedConnection<P extends IntegrationProvider>(
   appId: string,
   organizationId: string,
   slug: string,
-): Promise<OrganizationConnectionUsage[P][number]> {
+): Promise<NonNullable<OrganizationConnectionUsage[P]>[number]> {
   const connections = await database.organizationConnectionUsage(organizationId);
-  const connection = connections[provider].find(
+  const list = (connections[provider] ?? []) as NonNullable<OrganizationConnectionUsage[P]>;
+  const connection = list.find(
     (candidate) =>
       candidate.organizationId === organizationId &&
       candidate.slug === slug &&
@@ -45,9 +53,14 @@ export async function ownedConnection<P extends IntegrationProvider>(
   return connection;
 }
 
-export function requireChannel(grant: IntegrationToolGrant, id: string) {
+export function requireChannel(grant: ChannelIntegrationToolGrant, id: string) {
   if (!grant.channels.includes(id))
     throw new IntegrationToolError("The channel or thread is outside this execution's grant.");
+}
+
+export function requireOrbitProject(grant: OrbitIntegrationToolGrant, projectId: string) {
+  if (!(grant.projects ?? []).includes(projectId))
+    throw new IntegrationToolError("The Orbit project is outside this execution's grant.");
 }
 
 export function providerHttp(base: string, authorization: string, request: typeof fetch) {

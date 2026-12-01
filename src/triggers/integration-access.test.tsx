@@ -54,6 +54,7 @@ const ALL_CONFIGURED_FORM: TriggerFormValue = {
   tools: {
     slack: { connection: "company-slack", actions: ["post"], channels: "C12345" },
     discord: { connection: "company-discord", actions: ["read"], channels: "1234567890" },
+    orbit: { connection: "company-orbit", actions: ["read", "write"], projects: ["proj-1"] },
   },
 };
 
@@ -73,6 +74,7 @@ const CONNECTIONS: TriggerSnapshot["connections"] = [
   { id: "gh-1", provider: "github", slug: "acme-github", label: "Acme GitHub" },
   { id: "sl-1", provider: "slack", slug: "company-slack", label: "Acme Slack" },
   { id: "dc-1", provider: "discord", slug: "company-discord", label: "Acme Discord" },
+  { id: "ob-1", provider: "orbit", slug: "company-orbit", label: "Acme Orbit" },
 ];
 
 describe("integration access model", () => {
@@ -200,9 +202,11 @@ describe("integration access rendering", () => {
     expect(markup).toContain('aria-labelledby="trigger-access-github-heading"');
     expect(markup).toContain('aria-labelledby="trigger-access-slack-heading"');
     expect(markup).toContain('aria-labelledby="trigger-access-discord-heading"');
+    expect(markup).toContain('aria-labelledby="trigger-access-orbit-heading"');
     expect(markup).toContain('aria-label="Remove GitHub"');
     expect(markup).toContain('aria-label="Remove Slack"');
     expect(markup).toContain('aria-label="Remove Discord"');
+    expect(markup).toContain('aria-label="Remove Orbit"');
     expect(markup).not.toContain("Add integration");
   });
 
