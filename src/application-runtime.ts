@@ -1,5 +1,5 @@
 import type { IntegrationToolHandlers } from "./integration-tools/index.js";
-import { createHubApplication } from "./app.js";
+import { createHubApplication, type HubRuntimeOptions } from "./app.js";
 import type { AuthServer } from "./auth/server.js";
 import type { BillingRuntime } from "./billing/index.js";
 import type { ConnectionResolver } from "./config/connections.js";
@@ -13,6 +13,7 @@ import { UsageDashboard } from "./usage/dashboard.js";
 import { OrganizationResources } from "./organizations/resources.js";
 import { OutputExecutorRegistry } from "./execution-capabilities/outputs.js";
 import type {
+  OrbitCatalogProvider,
   ProviderIntegrationRegistration,
   ProviderRegistration,
 } from "./providers/registration.js";
@@ -94,34 +95,17 @@ async function createOwnedApplicationRuntime(
     Object.assign(integrationTools, registration.integrationTools);
   }
 
-  const application = createHubApplication({
-    database: options.database,
-    entitlements: options.entitlements,
-    providerFactories: registrations.flatMap((registration) => registration.triggerProviders),
-    ...(executionAuthority === undefined ? {} : { executionAuthority }),
-    attachmentResolvers: Object.fromEntries(
-      registrations.flatMap((registration) =>
-        registration.attachment === undefined
-          ? []
-          : [[registration.attachment.provider, registration.attachment.resolve] as const],
-      ),
-    ),
-    connectionsForProject,
-    ...(options.auth === null ? {} : { browserOrganizationAccess: options.auth }),
-    publicApi:
-      options.auth?.publicCredentials === undefined
-        ? { status: "unavailable" }
-        : { status: "enabled", authenticator: options.auth.publicCredentials },
-    ...(options.publicBaseUrl === undefined ? {} : { publicBaseUrl: options.publicBaseUrl }),
-    ...(options.completionTokenSecret === undefined
-      ? {}
-      : { completionTokenSecret: options.completionTokenSecret }),
-    outputRegistry,
-    integrationTools,
-    ...(options.daemonConnections === undefined
-      ? {}
-      : { daemonConnections: options.daemonConnections }),
-  });
+  const orbitCatalogProvider = orbitCatalogProviderFor(registrations);
+
+  const application = createHubApplication(
+    hubApplicationOptions(options, registrations, {
+      connectionsForProject,
+      executionAuthority,
+      outputRegistry,
+      integrationTools,
+      orbitCatalog: orbitCatalogProvider,
+    }),
+  );
   ownership.own(() => application.hub.stop());
   await application.hub.start(registrations.flatMap((registration) => registration.sources));
 
@@ -148,7 +132,7 @@ async function createOwnedApplicationRuntime(
     triggerDashboard: triggerDashboardFor(options, application.hub),
     daemonCatalog: daemonCatalogFor(options, application.hub),
     discordChannelCatalog: discordChannelCatalogFor(options, registrations),
-    orbitCatalog: orbitCatalogFor(options, registrations),
+    orbitCatalog: orbitCatalogFor(options, orbitCatalogProvider),
     homeDashboard: homeDashboardFor(options, connections),
     activityDashboard: activityDashboardFor(options),
     ...entitlementSurfaces(options),
@@ -409,13 +393,60 @@ function discordChannelCatalogFor(
   return new DiscordChannelCatalog(options.database, options.auth, list);
 }
 
-function orbitCatalogFor(
+function orbitCatalogProviderFor(
+  registrations: readonly ProviderRegistration[],
+): OrbitCatalogProvider | undefined {
+  return registrations.find(({ orbitCatalog }) => orbitCatalog !== undefined)?.orbitCatalog;
+}
+
+function hubApplicationOptions(
   options: ApplicationCompositionOptions,
   registrations: readonly ProviderRegistration[],
+  wiring: {
+    connectionsForProject: ReturnType<typeof createConnectionsForProject>;
+    executionAuthority: ExecutionAuthority | undefined;
+    outputRegistry: OutputExecutorRegistry;
+    integrationTools: IntegrationToolHandlers;
+    orbitCatalog: OrbitCatalogProvider | undefined;
+  },
+): HubRuntimeOptions {
+  return {
+    database: options.database,
+    entitlements: options.entitlements,
+    providerFactories: registrations.flatMap((registration) => registration.triggerProviders),
+    ...(wiring.executionAuthority === undefined
+      ? {}
+      : { executionAuthority: wiring.executionAuthority }),
+    attachmentResolvers: Object.fromEntries(
+      registrations.flatMap((registration) =>
+        registration.attachment === undefined
+          ? []
+          : [[registration.attachment.provider, registration.attachment.resolve] as const],
+      ),
+    ),
+    connectionsForProject: wiring.connectionsForProject,
+    ...(options.auth === null ? {} : { browserOrganizationAccess: options.auth }),
+    publicApi:
+      options.auth?.publicCredentials === undefined
+        ? { status: "unavailable" }
+        : { status: "enabled", authenticator: options.auth.publicCredentials },
+    ...(options.publicBaseUrl === undefined ? {} : { publicBaseUrl: options.publicBaseUrl }),
+    ...(options.completionTokenSecret === undefined
+      ? {}
+      : { completionTokenSecret: options.completionTokenSecret }),
+    outputRegistry: wiring.outputRegistry,
+    integrationTools: wiring.integrationTools,
+    ...(options.daemonConnections === undefined
+      ? {}
+      : { daemonConnections: options.daemonConnections }),
+    ...(wiring.orbitCatalog === undefined ? {} : { orbitCatalog: wiring.orbitCatalog }),
+  };
+}
+
+function orbitCatalogFor(
+  options: ApplicationCompositionOptions,
+  provider: OrbitCatalogProvider | undefined,
 ): OrbitCatalog | null {
-  const provider = registrations.find(
-    ({ orbitCatalog }) => orbitCatalog !== undefined,
-  )?.orbitCatalog;
   if (options.database === null || options.auth === null || provider === undefined) return null;
   return new OrbitCatalog(options.database, options.auth, provider);
 }

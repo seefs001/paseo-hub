@@ -323,6 +323,38 @@ export const SetupResourcesSchema = z
     ),
     discord: z.array(z.object({ guildId: z.string(), guildName: z.string() }).strict()),
     slack: z.array(z.object({ teamId: z.string(), teamName: z.string() }).strict()),
+    orbit: z
+      .array(
+        z
+          .object({
+            slug: z.string(),
+            workspaceId: z.string(),
+            workspaceName: z.string(),
+            members: z.array(z.object({ id: z.string(), name: z.string() }).strict()),
+            projects: z.array(
+              z
+                .object({
+                  id: z.string(),
+                  key: z.string().nullable(),
+                  name: z.string(),
+                  statuses: z.array(
+                    z
+                      .object({
+                        id: z.string(),
+                        name: z.string(),
+                        category: z.string().nullable(),
+                        position: z.number(),
+                      })
+                      .strict(),
+                  ),
+                  labels: z.array(z.object({ id: z.string(), name: z.string() }).strict()),
+                })
+                .strict(),
+            ),
+          })
+          .strict(),
+      )
+      .optional(),
   })
   .strict()
   .openapi("SetupResources");

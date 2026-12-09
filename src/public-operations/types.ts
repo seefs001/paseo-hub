@@ -55,6 +55,39 @@ export type ListConfigurationResourcesResult =
   | ({ status: "listed" } & ConfigurationResources)
   | InfrastructureUnavailable;
 
+export interface OrbitSetupMember {
+  id: string;
+  name: string;
+}
+
+export interface OrbitSetupStatus {
+  id: string;
+  name: string;
+  category: string | null;
+  position: number;
+}
+
+export interface OrbitSetupLabel {
+  id: string;
+  name: string;
+}
+
+export interface OrbitSetupProject {
+  id: string;
+  key: string | null;
+  name: string;
+  statuses: readonly OrbitSetupStatus[];
+  labels: readonly OrbitSetupLabel[];
+}
+
+export interface OrbitSetupResource {
+  slug: string;
+  workspaceId: string;
+  workspaceName: string;
+  members: readonly OrbitSetupMember[];
+  projects: readonly OrbitSetupProject[];
+}
+
 export interface SetupResources {
   github: readonly {
     slug: string;
@@ -64,6 +97,7 @@ export interface SetupResources {
   }[];
   discord: readonly { guildId: string; guildName: string }[];
   slack: readonly { teamId: string; teamName: string }[];
+  orbit?: readonly OrbitSetupResource[];
 }
 
 export type ListSetupResourcesResult =

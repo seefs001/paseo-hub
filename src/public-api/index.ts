@@ -432,6 +432,7 @@ function setupResourcesResponse(requestId: string, result: ListSetupResourcesRes
         github: result.github,
         discord: result.discord,
         slack: result.slack,
+        ...(result.orbit !== undefined ? { orbit: result.orbit } : {}),
       })
     : infrastructureProblem(requestId);
 }

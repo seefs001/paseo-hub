@@ -41,7 +41,11 @@ import type {
   DaemonDispatchLifecycleOptions,
   ExecutionDeadlineClock,
 } from "./daemons/lifecycle.js";
-import type { TriggerProviderFactory, TriggerProviderResources } from "./providers/registration.js";
+import type {
+  OrbitCatalogProvider,
+  TriggerProviderFactory,
+  TriggerProviderResources,
+} from "./providers/registration.js";
 import type { TriggerProvider, TriggerSource } from "./triggers/index.js";
 import {
   createManualTriggerSource,
@@ -80,6 +84,7 @@ export interface HubRuntimeOptions {
   browserOrganizationAccess?: BrowserOrganizationAccess;
   /** Replaces the process's own daemon registry as the source of live daemon connections. */
   daemonConnections?: DaemonConnections;
+  orbitCatalog?: OrbitCatalogProvider;
 }
 
 export interface HubRuntime {
@@ -401,7 +406,10 @@ function createAppPublicOperations(
   }
   const database = options.database;
   return createPublicOperations(
-    createDatabasePublicOperationRepository(database),
+    createDatabasePublicOperationRepository(
+      database,
+      options.orbitCatalog === undefined ? undefined : { orbitCatalog: options.orbitCatalog },
+    ),
     {
       triggerForOrganization: (organizationId) => {
         const store = new OrganizationTriggerStore(database, organizationId, daemonAgentValidator);
