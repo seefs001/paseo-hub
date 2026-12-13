@@ -1751,9 +1751,9 @@ class PgDatabase implements Database {
         let daemon = await client.query<DaemonRow>(
           `insert into daemons
            (id, idempotency_key, enrollment_verifier, slug, machine_id, organization_id, server_id,
-            daemon_public_key, credential_verifier, scopes,
+            credential_verifier, scopes,
             registered_by_api_key_id, registered_by_cli_credential_id, status)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'active')
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'active')
          on conflict (organization_id, slug) do nothing
          returning *`,
           [
@@ -1764,7 +1764,6 @@ class PgDatabase implements Database {
             machine.rows[0]!.id,
             consumedToken.organization_id,
             input.serverId,
-            input.daemonPublicKey,
             input.credentialVerifier,
             JSON.stringify(input.permissions),
             consumedToken.issued_by_api_key_id,
@@ -1777,9 +1776,9 @@ class PgDatabase implements Database {
           daemon = await client.query<DaemonRow>(
             `insert into daemons
              (id, idempotency_key, enrollment_verifier, slug, machine_id, organization_id, server_id,
-              daemon_public_key, credential_verifier, scopes,
+              credential_verifier, scopes,
               registered_by_api_key_id, registered_by_cli_credential_id, status)
-           values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'active') returning *`,
+           values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'active') returning *`,
             [
               input.daemonId,
               input.idempotencyKey,
@@ -1788,7 +1787,6 @@ class PgDatabase implements Database {
               machine.rows[0]!.id,
               consumedToken.organization_id,
               input.serverId,
-              input.daemonPublicKey,
               input.credentialVerifier,
               JSON.stringify(input.permissions),
               consumedToken.issued_by_api_key_id,
@@ -4925,7 +4923,6 @@ interface DaemonRow extends QueryRow {
   slug: string;
   machine_id: string;
   server_id: string;
-  daemon_public_key: string;
   credential_verifier: string;
   scopes: string[];
   registered_by_api_key_id: string | null;
@@ -4959,7 +4956,6 @@ function toDaemon(row: DaemonRow): DaemonRecord {
     slug: row.slug,
     machineId: row.machine_id,
     serverId: row.server_id,
-    daemonPublicKey: row.daemon_public_key,
     credentialVerifier: row.credential_verifier,
     permissions: semanticDaemonPermissions(row.scopes),
     registeredByApiKeyId: row.registered_by_api_key_id,

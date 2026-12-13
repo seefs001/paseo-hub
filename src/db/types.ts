@@ -184,7 +184,6 @@ export interface DaemonRecord {
   slug: string;
   machineId: string;
   serverId: string;
-  daemonPublicKey: string;
   credentialVerifier: string;
   permissions: string[];
   registeredByApiKeyId: string | null;
@@ -1083,7 +1082,6 @@ export interface EnrollDaemonInput {
   suggestedSlug?: string;
   tokenVerifier: string;
   serverId: string;
-  daemonPublicKey: string;
   credentialVerifier: string;
   permissions: string[];
   now: Date;

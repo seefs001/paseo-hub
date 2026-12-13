@@ -1810,7 +1810,6 @@ class MemoryDatabase implements Database {
       slug,
       machineId: machine.id,
       serverId: input.serverId,
-      daemonPublicKey: input.daemonPublicKey,
       credentialVerifier: input.credentialVerifier,
       permissions: input.permissions,
       registeredByApiKeyId: token.issuedByApiKeyId ?? null,

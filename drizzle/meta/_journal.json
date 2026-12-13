@@ -407,6 +407,13 @@
       "when": 1796135741709,
       "tag": "0057_shallow_stephen_strange",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1796876460738,
+      "tag": "0058_clear_daemon_public_keys",
+      "breakpoints": true
     }
   ]
 }
